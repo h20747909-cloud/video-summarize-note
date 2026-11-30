@@ -1,18 +1,22 @@
 ---
 name: video-to-notes-layered
-description: 把视频转成结构化笔记与逐字稿。本地 faster-whisper 转写（不调用任何云端 API），切段后并行派发子 agent 做纠错与关键画面截取，主 agent 只负责调度、拼接与成稿。采用四层渐进式披露：主 agent 不读子 agent 的执行手册，也不读逐字稿正文。适用于长视频课程、讲座、访谈、演示录像的笔记化；超过 60 分钟的视频自动切段并行处理，成品按参考目录打标签归档。
+description: 把视频变成知识库里的一条条目：产出结构化笔记与逐字稿，本地 faster-whisper 转写（不调用任何云端 API），按参考目录打标签、归档进分类目录并刷新知识库索引。四层渐进式披露：主 agent 不读子 agent 的执行手册，也不读逐字稿正文。适用于长视频课程、讲座、访谈、演示录像的笔记化与沉淀；超过 60 分钟的视频自动切段并行处理。
 ---
 
 # video-to-notes-layered
 
 ## Goal
 
-把一个视频文件或视频链接，转成两份产物：
+把一个视频文件或视频链接，变成**知识库里的一条条目**。
+
+两份可交付的产物：
 
 - `notes.md` —— 结构化笔记：章节、要点、金句、行动项，每条带时间戳，章节内嵌精选关键画面
 - `transcript.md` —— 逐字稿：逐句带全局时间戳、说话人、来源标注（`[字幕]` / `[ASR]` / `[修正]`）
 
-两份产物写完后，按参考目录（`references/taxonomy.json`）打上分类标签，归档到配置好的目录里对应的分类子目录。
+写完后按参考目录（`references/taxonomy.json`）打上分类标签，归档到知识库的对应分类目录，并刷新知识库索引。
+
+**这个 skill 的价值有两层**：一是让人用更短的时间看懂一个视频（结构化、带时间戳、每条都能回溯到原视频那一秒）；二是让看过的视频**沉淀下来** —— 每条都带分类、标签、来源和时长，视频越多，库越厚。
 
 不做的事：不翻译原视频、不改写视频内容、不生成视频本身。
 
@@ -67,7 +71,7 @@ description: 把视频转成结构化笔记与逐字稿。本地 faster-whisper 
 | 4 | `stitch_transcript` | `part_result[]` | `transcript` |
 | 5 | `compose_notes` | `part_result[]` + `transcript` | `notes_content` |
 | 6 | `verify_and_export` | `notes_content` + `transcript` | `notes.md` + `transcript.md` + `verify.json` |
-| 7 | `tag_and_archive` | `notes.md` + `transcript.md` | `tag.json` + 归档目录 |
+| 7 | `tag_and_archive` | `notes.md` + `transcript.md` | `tag.json` + 归档目录 + 知识库索引 |
 
 Step 3 对每一段并发派发一个子 agent；主 agent 只负责派发、等待、收集回执。
 **转写本身是串行的** —— 脚本用一把共享的 CPU 锁把 ASR、抽帧、OCR 排队，避免在小内存机器上互相踩。
@@ -75,5 +79,12 @@ Step 3 对每一段并发派发一个子 agent；主 agent 只负责派发、等
 ## Output Scope
 
 本 skill 会在 `work_dir` 下创建：`notes.md`、`transcript.md`、`assets/`（入选图片）、`artifacts/`（中间产物）、`logs/runs/`（运行日志）。不会修改 `source_media` 指向的文件。
+
+Step 7 还会在**知识库根目录**下创建：分类子目录、每个视频的条目目录（`notes.md` / `transcript.md` / `assets/` / `meta.json`）、以及索引页 `index.md`（总览 + 每个分类一页）。已有归档不会被覆盖 —— 同名目录自动加序号。
+
+## 参考
+
+仓库：https://github.com/h20747909-cloud/video-summarize-note
+完整说明与改进路线：`docs/说明与改进.md`（skill 目录里是 `references/` 体系，文档随仓库一起发布）。
 
 Step 7 会在归档目录下创建分类子目录并写入 `notes.md` / `transcript.md` / `assets/` / `meta.json`；同名目录会自动加序号，不会覆盖已有归档。

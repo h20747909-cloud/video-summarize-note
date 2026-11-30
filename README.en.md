@@ -64,6 +64,29 @@ archived_to: "my-library/AI & LLMs/Architecting LLM Applications"
 
 **Categories aren't guessed.** Keywords are scored by where they appear (title = 3, section headings = 2, body = 1); anything below the threshold lands in "Uncategorized". The rules live in `references/taxonomy.json` — edit it and you change how your library is organized.
 
+**And the library has an index.** Every archive run regenerates an overview page plus one page per category:
+
+```bash
+node scripts/library_index.mjs --root <knowledge-base-root>
+```
+
+```markdown
+# 知识库索引
+
+> 共 128 条，8 个分类 · 生成于 2026-11-30T15:32:03.324Z
+
+| 分类 | 条目数 | 总时长 |
+|---|---:|---:|
+| [AI 与大模型](AI与大模型/index.md) | 34 | 28:41:12 |
+| [软件工程](软件工程/index.md) | 21 | 14:02:55 |
+
+## AI 与大模型
+
+- [大模型应用架构设计](AI与大模型/大模型应用架构设计/notes.md) — ⏱ 52:00 · #大模型 #Prompt · [来源](https://www.bilibili.com/video/BV...)
+```
+
+Without an index, a large library is just a pile of folders. With one, "did I watch a video about X last month?" finally has an answer.
+
 ---
 
 ## Quick start
@@ -128,6 +151,8 @@ Two rules hold the design together:
 
 **Details don't get dropped** — command names, filenames, and concrete numbers travel through a dedicated channel, and it's hard-enforced: a segment that submits no details is an error, not a silent loss.
 
+**Archive + index** — classify, tag, credit the source, file it away, then refresh the library index (overview page + one page per category). It stays navigable no matter how many videos pile up.
+
 **Built for a small server** — 1 core / 3 GB is enough: transcription, frame extraction and OCR share one CPU lock and run serially, candidates are stored small, and scene detection decodes keyframes only (measured: 3 minutes of 1080p went from 25.9 s to 0.46 s).
 
 ---
@@ -174,7 +199,7 @@ You're asked for the archive root on first use. If you'd rather not choose, it p
 
 ## Roadmap
 
-- [ ] Knowledge base index: an overview per category and full-text search across videos
+- [ ] Full-text search across the library (transcripts + notes)
 - [ ] Speaker diarization (the local engine currently always reports `null`)
 - [ ] Incremental processing: cache by content fingerprint, redo only what changed
 - [ ] More export formats: Obsidian / Lark Docs / HTML
