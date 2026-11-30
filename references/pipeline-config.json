@@ -1,0 +1,135 @@
+{
+  "_comment": "所有固定参数的单一真源。脚本自动读取本文件，改这里就等于改整个 skill 的行为。文档只引用字段名，不重复写数值。",
+  "segmentation": {
+    "_comment": "切段规则：① <= direct_max_seconds（50 分钟）直接处理不分割；② > split_min_seconds（60 分钟）才切段，每段 segment_seconds（50 分钟），相邻段重叠 overlap_seconds（1 分钟）；③ 切完后末段长度 < min_tail_seconds（20 分钟）则并入上一段。50-60 分钟的中间区间按直切处理（本地引擎无单次时长上限）。",
+    "direct_max_seconds": 3000,
+    "split_min_seconds": 3600,
+    "segment_seconds": 3000,
+    "overlap_seconds": 60,
+    "min_tail_seconds": 1200
+  },
+  "whisper": {
+    "_comment": "本地 faster-whisper 引擎，不调用任何云端 API。device=auto 时优先 CUDA，不可用自动退回 CPU。max_concurrent=1：显存有限，ASR 必须串行执行。confidence 段是低置信片段的判定阈值（沿用引擎自己的温度回退判据），用来在没有字幕轨时补出第二条纠错路径。",
+    "engine": "faster-whisper",
+    "python": "python",
+    "model": "small",
+    "device": "auto",
+    "compute_type": "float16",
+    "cpu_compute_type": "int8",
+    "beam_size": 5,
+    "vad_filter": true,
+    "language": null,
+    "max_concurrent": 1,
+    "model_cache_dir": null,
+    "lock_timeout_seconds": 3600,
+    "model_options": {
+      "_comment": "首次启动时由使用者确认用哪个模型。推荐值由 self_check.py 按实测 CPU 核数 / 内存 / GPU 给出；确认结果写回 whisper.model 并记进状态戳，之后不再问。",
+      "base": {
+        "fit": "≤1 核 / ≤2GB",
+        "note": "最快最糙，只要能跑起来"
+      },
+      "small": {
+        "fit": "1-2 核 / ≤4GB",
+        "note": "目标服务器（1 核 / 3GB）实测可用"
+      },
+      "medium": {
+        "fit": "≥4 核 / ≥8GB",
+        "note": "准确率明显更好"
+      },
+      "large-v3": {
+        "fit": "≥8 核 / ≥16GB，或有 GPU",
+        "note": "最准，也最吃资源"
+      }
+    },
+    "confidence": {
+      "avg_logprob_threshold": -1,
+      "no_speech_prob_threshold": 0.6,
+      "compression_ratio_threshold": 2.4
+    },
+    "retry": {
+      "temperature": 0.4,
+      "beam_size": 8,
+      "max_ratio": 0.5
+    }
+  },
+  "runtime": {
+    "_comment": "目标运行环境是 1 核 / 3GB 的小服务器。转写、抽帧、OCR 都是吃 CPU 和内存的重活，必须共用一把锁串行 —— 并行跑会把内存撑爆、把唯一的核抢成时间片。锁放在状态目录里，所以同一台机器上跑不同视频也会互相排队（这在单核机器上是对的）。",
+    "cpu_lock": true,
+    "lock_timeout_seconds": 7200,
+    "lock_poll_ms": 2000
+  },
+  "alignment": {
+    "_comment": "双路比对参数：字幕轨与 ASR 结果的相似度阈值、纠错比例告警线。",
+    "similarity_threshold": 0.95,
+    "correction_ratio_warn": 0.3
+  },
+  "frames": {
+    "_comment": "候选帧：场景切换 + 固定间隔兜底，dHash 感知去重。间隔自适应：实际间隔 = max(min_interval_seconds, 段长/max_candidates_per_segment)，避免 50 分钟一段产出上百张候选、十几张拼版把视觉 token 吃光。candidate_width 是候选帧的缩放宽度 —— 候选只用来拼版（最终入选图会回到原视频重抽全分辨率），所以存小图省磁盘也省 CPU；scene_skip_keyframes 让场景检测只解码关键帧，实测 3 分钟 1080p 从 25.9 秒降到 0.46 秒（约 57 倍），单核服务器上这是唯一跑得动的做法。代价：不在关键帧上的画面切换会漏掉，由固定间隔兜底覆盖。",
+    "interval_seconds": 45,
+    "min_interval_seconds": 45,
+    "max_candidates_per_segment": 36,
+    "candidate_width": 320,
+    "scene_skip_keyframes": true,
+    "scene_threshold": 0.25,
+    "hash_distance": 6,
+    "min_gap_seconds": 2,
+    "sheet_cols": 3,
+    "sheet_rows": 4,
+    "tile_width": 320,
+    "ocr_lang": "chi_sim+eng"
+  },
+  "sections": {
+    "_comment": "章节候选切点：静音间隔 >= min_gap_seconds 视为候选切点；超长无停顿段按 max_section_seconds 强切。context_chars 是切点证据里左右文案的截取长度。",
+    "min_gap_seconds": 8,
+    "max_section_seconds": 600,
+    "min_section_seconds": 60,
+    "context_chars": 60
+  },
+  "selection": {
+    "_comment": "选图数量按视频时长折算，不再用固定条数：旧的固定值是按 7 分钟一段设计的，切段改成 50 分钟后长视频的图片密度塌了 4-6 倍。目标张数 = 时长(分钟) × images_per_minute，绝对上下限只做兜底。算法见 scripts/selection_budget.mjs。",
+    "images_per_minute": 0.25,
+    "images_per_minute_max": 0.5,
+    "per_segment_min": 2,
+    "per_segment_hard_max": 20,
+    "per_section_max": 8,
+    "total_min": 4,
+    "total_max": 60
+  },
+  "download": {
+    "_comment": "B 站 WAF 在机房 IP 上拦浏览器 UA；工具型 UA 可通过。B 站实测（2026-11-30）：无 cookie 最高只能下 720P（1080P 要大会员），且拿不到 CC 字幕轨 —— 双路纠错要靠登录态。cookies_file / cookies_from_browser 填上就能拿到字幕和 1080P。",
+    "user_agent": "yt-dlp/2026.11.23",
+    "referer": "",
+    "format": "bv*[height<=1080]+ba/b[height<=1080]/b",
+    "merge_output_format": "mp4",
+    "cookies_file": null,
+    "cookies_from_browser": null,
+    "extra_args": []
+  },
+  "asr_view": {
+    "_comment": "逐字稿两种视图的每段字节数。实测于真实产物：完整 asr.json 每段 508B（11 个字段，缩进换行），模型视图 asr.slim.json 每段 186B（4 个字段）。text_bytes_estimate 是每段正文的大致长度，用来把「JSON 结构的开销」与「正文本身」分开算 —— 前者是可以砍掉的，后者是必须读的。segments_per_minute 是语音密度估计值，用来推算长视频的逐字稿读入量。",
+    "full_record_bytes": 508,
+    "slim_record_bytes": 186,
+    "text_bytes_estimate": 60,
+    "segments_per_minute": 12
+  },
+  "notes": {
+    "_comment": "笔记校验的可调阈值。grounding_min_ratio 是要点与逐字稿的字符重合度下限，低于它报 POINT_NOT_IN_TRANSCRIPT（告警级，不阻断交付）—— 要点是概括句，阈值太严会误报。",
+    "grounding_min_ratio": 0.5
+  },
+  "library": {
+    "_comment": "分类归档。root 为空时首次使用会询问使用者配置；使用者不配置就用 default_root 并写回本文件，下次不再问。",
+    "root": null,
+    "default_root": "~/Documents/视频笔记库",
+    "ask_when_unset": true,
+    "taxonomy_file": "references/taxonomy.json",
+    "copy_assets": true,
+    "stamp_source": true
+  },
+  "self_check": {
+    "_comment": "首次使用自检。state_dir 为空时落到 <skill_root>/state 或 ~/.cache/video-to-notes-layered。max_age_days 内复检过就跳过。",
+    "state_dir": null,
+    "max_age_days": 30,
+    "require_tesseract": true,
+    "require_ytdlp": false
+  }
+}

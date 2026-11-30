@@ -1,0 +1,75 @@
+{
+  "schema_version": "0.1.0",
+  "kind": "functional_skill_testcase",
+  "case_id": "video-to-notes-layered__plan_segments__direct_40min",
+  "skill": "video-to-notes-layered",
+  "function_name": "plan_segments",
+  "input": {
+    "duration": 2400,
+    "config": {}
+  },
+  "actual_output": {
+    "duration": 2400,
+    "mode": "direct",
+    "decision": "direct: duration <= direct_max_seconds (3000s)",
+    "segment_count": 1,
+    "segments": [
+      {
+        "index": 0,
+        "start": 0,
+        "end": 2400,
+        "merged_tail": false,
+        "duration": 2400,
+        "part_id": "part-01"
+      }
+    ]
+  },
+  "expected_output": {
+    "duration": 2400,
+    "mode": "direct",
+    "decision": "direct: duration <= direct_max_seconds (3000s)",
+    "segment_count": 1,
+    "segments": [
+      {
+        "index": 0,
+        "start": 0,
+        "end": 2400,
+        "merged_tail": false,
+        "duration": 2400,
+        "part_id": "part-01"
+      }
+    ]
+  },
+  "assertions": [
+    {
+      "type": "equal",
+      "actual": "output.mode",
+      "expected": "expected_output.mode"
+    },
+    {
+      "type": "equal",
+      "actual": "output.segment_count",
+      "expected": "expected_output.segment_count"
+    },
+    {
+      "type": "equal",
+      "actual": "output.segments.0.start",
+      "expected": "expected_output.segments.0.start"
+    },
+    {
+      "type": "equal",
+      "actual": "output.segments.0.end",
+      "expected": "expected_output.segments.0.end"
+    },
+    {
+      "type": "equal",
+      "actual": "output.segments.1.start",
+      "expected": "expected_output.segments.1.start"
+    },
+    {
+      "type": "equal",
+      "actual": "output.segments.1.end",
+      "expected": "expected_output.segments.1.end"
+    }
+  ]
+}
