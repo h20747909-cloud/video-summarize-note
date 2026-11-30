@@ -1,0 +1,193 @@
+# video-summarize-note
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D20-5FA04E.svg)](package.json)
+[![Local](https://img.shields.io/badge/transcription-100%25%20local-8A2BE2.svg)](references/pipeline-config.json)
+[![Tests](https://img.shields.io/badge/tests-114%20passing-22A06B.svg)](scripts/)
+
+> **Turn every video into one entry in your knowledge base.**
+
+Most video summarizers hand you a paragraph of text that you forget five minutes later. This Skill does two things:
+
+1. **Lets you watch a video in far less time** — structured notes + a timestamped transcript + key frames, where every single line points back to a second in the original video.
+2. **Turns the videos you've watched into a knowledge base** — each video is automatically categorized, tagged, credited with its source, and filed into a directory. The more videos you feed it, the thicker your library gets.
+
+[中文文档](README.md) · [Full design notes](docs/说明与改进.md)
+
+---
+
+## Why this isn't just another video summarizer
+
+|  | Typical video summarizer | video-summarize-note |
+|---|---|---|
+| **Output** | One block of prose, gone after you read it | **Structured notes** (sections / key points / quotes / action items) + a **timestamped transcript** + **key frames** — every item jumps back to its moment in the video |
+| **Lifecycle** | Read once, discarded | Filed into a categorized directory with front-matter and source attribution → **it accumulates into a usable knowledge base** |
+| **Privacy** | Your video goes to someone else's server | **Everything runs locally** (faster-whisper + ffmpeg). **The video never leaves your machine**, and no API key is needed |
+| **Reproducibility** | Every run gives a different answer | A fixed 8-step pipeline, all knobs in one config file, **114 unit tests** — same inputs, same output |
+| **Accuracy** | Never mentioned | Without a subtitle track, recognition confidence flags the parts it didn't hear well, and those get re-transcribed with your glossary as hotwords. Low-confidence segments are marked, not quietly passed through |
+| **Scale** | Long videos break things | Videos over 60 minutes are split (50-minute segments, 1 minute overlap), processed in parallel, and stitched back into one continuous timeline |
+
+---
+
+## What your knowledge base looks like
+
+Every processed video becomes a **knowledge entry with metadata** in your archive:
+
+```
+my-library/
+├── AI & LLMs/
+│   └── Architecting LLM Applications/
+│       ├── notes.md          ← notes (front-matter carries category / tags / source / duration)
+│       ├── transcript.md     ← transcript (same front-matter)
+│       ├── assets/           ← the selected key frames
+│       └── meta.json         ← machine-readable metadata (category score, confidence, origin path)
+├── Software Engineering/
+│   └── ...
+└── Business & Careers/
+    └── ...
+```
+
+Every note starts with structured metadata you can search and build on:
+
+```yaml
+---
+title: Architecting LLM Applications
+category: AI & LLMs
+category_id: ai
+tags: [AI & LLMs, LLM, Prompting, Prompt]
+source: "https://www.bilibili.com/video/BV13f12zEERX"
+duration: 3120.5
+generated_at: "2026-11-30T13:00:40.679Z"
+archived_to: "my-library/AI & LLMs/Architecting LLM Applications"
+---
+```
+
+**Categories aren't guessed.** Keywords are scored by where they appear (title = 3, section headings = 2, body = 1); anything below the threshold lands in "Uncategorized". The rules live in `references/taxonomy.json` — edit it and you change how your library is organized.
+
+---
+
+## Quick start
+
+```bash
+git clone https://github.com/h20747909-cloud/video-summarize-note.git
+cd video-summarize-note
+
+# 1. Health check: ffmpeg / tesseract / faster-whisper + detect this machine's real capacity
+node scripts/self_check.mjs
+
+# 2. First run asks which transcription model to use — pick one for your hardware
+node scripts/self_check.mjs --model small
+```
+
+`self_check` also tells you which backend actually works here (GPU vs CPU) and which models are already cached. **You're only asked once.**
+
+Dependencies:
+
+```bash
+# system packages
+brew install ffmpeg tesseract          # macOS
+sudo apt install ffmpeg tesseract-ocr tesseract-ocr-chi-sim   # Debian/Ubuntu
+
+# transcription engine
+pip install faster-whisper yt-dlp
+```
+
+> Download the model **ahead of time** (`small` ≈ 460 MB). If your server can't reach huggingface, trigger the download locally once and copy `~/.cache/huggingface` over.
+
+---
+
+## How it works
+
+```
+Step 0  self_check          health check + pick the transcription model
+Step 1  resolve_source      local file or URL (via yt-dlp)
+Step 2  plan_segments       ≤50min as-is / >60min split into 50min chunks, 1min overlap
+Step 3  process_segment     parallel sub-agents: transcribe → correct → pick frames → summarize
+Step 4  stitch_transcript   de-overlap + boundary detection → one continuous transcript
+Step 5  compose_notes       section candidates → skeleton → the agent only writes titles & summary
+Step 6  verify_and_export   consistency checks + effect metrics
+Step 7  tag_and_archive     classify, tag, and file it into the knowledge base
+```
+
+Two rules hold the design together:
+
+- **The main agent never reads the transcript body.** A sub-agent reads its own segment and hands back only a structured summary plus a dedicated "execution details" channel. Context stays flat no matter how long the video is.
+- **Deterministic work lives in scripts.** Segmentation, placement, scoring, tagging, rendering — the model only does the judgement calls.
+
+---
+
+## Capabilities
+
+**Structured notes** — sections, key points, quotes, action items, each with a global timestamp. Quotes must be findable verbatim in the transcript, and `verify_notes` enforces it.
+
+**Key frames** — scene-change detection plus a fixed-interval fallback, tiled into contact sheets the model reviews, with the picks re-extracted at full resolution from the source. The image budget scales with **video duration**, not a fixed count.
+
+**Section boundaries with evidence** — candidate cuts come from silence gaps, each carrying "how long was the gap + what was said around it", so the main agent picks and names sections instead of inventing them.
+
+**Correction has a second source** — with an embedded subtitle track, the subtitle and the ASR output are compared directly. Without one, recognition confidence marks the shaky segments and they're re-transcribed with glossary hotwords and temperature fallback. The output records which segments had dual-source coverage.
+
+**Details don't get dropped** — command names, filenames, and concrete numbers travel through a dedicated channel, and it's hard-enforced: a segment that submits no details is an error, not a silent loss.
+
+**Built for a small server** — 1 core / 3 GB is enough: transcription, frame extraction and OCR share one CPU lock and run serially, candidates are stored small, and scene detection decodes keyframes only (measured: 3 minutes of 1080p went from 25.9 s to 0.46 s).
+
+---
+
+## Configuration
+
+Every knob lives in **`references/pipeline-config.json`** — the single source of truth, read automatically by the scripts:
+
+| Section | What it controls |
+|---|---|
+| `whisper` | Model, backend (GPU/CPU), compute type, confidence thresholds, retry settings, **the model option table** |
+| `segmentation` | Segmentation rules: direct-mode cap, split threshold, segment length, overlap, tail-merge threshold |
+| `selection` | Image density (scaled by duration, not a fixed count) |
+| `frames` | Extraction interval, candidate cap, candidate width, keyframe-only decoding |
+| `sections` | Silence threshold and duration cap for section candidates |
+| `taxonomy` (`references/taxonomy.json`) | Your category system: names, directories, keywords |
+| `library` | Knowledge base root and archiving behavior |
+| `download` | yt-dlp settings: UA, quality, **login cookies** |
+
+You're asked for the archive root on first use. If you'd rather not choose, it picks a default and writes it back so it never asks again.
+
+---
+
+## Supported inputs
+
+- **Local video files** — processed directly
+- **Video URLs** — fetched via yt-dlp (Bilibili, YouTube, and the rest of its site list)
+
+**Bilibili needs a logged-in session for the full thing**: without cookies you get at most 720p (1080p needs a premium membership) and no CC subtitle track — and that subtitle track is exactly the second source for correction. Configure it and you get both:
+
+```json
+"download": {
+  "cookies_file": "/path/to/cookies.txt",
+  "cookies_from_browser": "chrome"
+}
+```
+
+---
+
+## Documentation
+
+- [Full design notes & roadmap (Chinese)](docs/说明与改进.md) — architecture, token accounting, effect metrics, known limits
+- [Optimization plan (Chinese)](docs/优化方案.md) — the 14-item effect + token optimization, with results
+
+## Roadmap
+
+- [ ] Knowledge base index: an overview per category and full-text search across videos
+- [ ] Speaker diarization (the local engine currently always reports `null`)
+- [ ] Incremental processing: cache by content fingerprint, redo only what changed
+- [ ] More export formats: Obsidian / Lark Docs / HTML
+
+## License
+
+MIT
+
+---
+
+<details>
+<summary>About the skill package name</summary>
+
+The repository is `video-summarize-note`; the `name` inside `SKILL.md` is still `video-to-notes-layered` (renaming it would change the installed path). They refer to the same thing.
+
+</details>

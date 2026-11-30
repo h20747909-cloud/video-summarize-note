@@ -33,11 +33,13 @@
    ```bash
    node scripts/classify_output.mjs \
      --notes <work_dir>/notes.md --transcript <work_dir>/transcript.md \
-     --title "<标题>" --root <library_root> --out <work_dir>/artifacts/tag.json
+     --title "<标题>" --source "<视频来源：本地路径或链接>" --duration "<时长>" \
+     --root <library_root> --out <work_dir>/artifacts/tag.json
    ```
-   - 规则表在 `references/taxonomy.json`：标题命中权重 3，小节标题权重 2，正文权重 1；总分低于 `min_score` 落到默认分类。
+   - 规则表在 `references/taxonomy.json`：标题命中权重 3，小节标题 2，正文 1；总分低于 `min_score` 落到默认分类。
    - 纯 ASCII 关键词按单词边界匹配（`AI` 不会命中 `said`），中文按子串匹配。
    - 分类是**唯一的主标签**：不要把命中关键词全塞进标签位，命中词只进 front-matter 的 `tags` 备查。
+   - `--source` / `--duration` 是知识库条目的**出处信息**，必须带上 —— 库里每条都要能追回原视频。
 3. **归档。**
    ```bash
    node scripts/archive_output.mjs \

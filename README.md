@@ -1,84 +1,160 @@
-# video-to-notes-layered
+# video-summarize-note
 
-把一个视频文件或视频链接，转成两份可交付的产物：
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%3E%3D20-5FA04E.svg)](package.json)
+[![Local](https://img.shields.io/badge/%E8%BD%AC%E5%86%99-%E5%85%A8%E6%9C%AC%E5%9C%B0-8A2BE2.svg)](references/pipeline-config.json)
+[![Tests](https://img.shields.io/badge/tests-114%20passing-22A06B.svg)](scripts/)
 
-| 产物 | 内容 |
-|---|---|
-| `notes.md` | 结构化笔记：章节、要点、金句、行动项，每条带全局时间戳，章节内嵌精选关键画面 |
-| `transcript.md` | 逐字稿：逐句带全局时间戳、来源标注（`[ASR]` / `[字幕]` / `[修正]`）、修订说明 |
+> **把视频变成你知识库里的一条条目。**
 
-写完后按**参考目录**（`references/taxonomy.json`）打上分类标签，归档到配置好的目录下对应的分类子目录。
+大多数视频总结工具给你一段文字，看完就扔了。这个 Skill 做两件事：
 
-**不翻译原视频、不改写视频内容、不生成视频本身。**
+1. **帮你用更短的时间看完一个视频** —— 结构化笔记 + 带时间戳的逐字稿 + 关键画面，每一条都能回溯到原视频的第几秒。
+2. **最终帮你把看过的视频变成一个知识库** —— 每个视频处理完自动分类、打标签、记出处、归档到对应目录。视频越多，库越厚。
 
 ---
 
-## 特点
+## 为什么不是一个普通的视频总结工具
 
-- **全流程本地跑，不访问任何云端 API。** 语音转写走本地 [faster-whisper](https://github.com/SYSTRAN/faster-whisper)，不需要 API Key、端点或配额。
-- **四层渐进式披露。** 主 agent 只读 L0/L1，子 agent 读自己的 L2 手册，确定性工作全在 L3 脚本里 —— 上下文不随视频长度爆炸。
-- **按视频时长折算资源。** 切段、选图张数、看图预算都按时长算，不是一套固定条数。
-- **为 1 核 / 3GB 的小服务器设计。** 转写、抽帧、OCR 共用一把 CPU 锁串行；候选帧存小图；场景检测只解关键帧。
-- **首次启动自检 + 问你用哪个模型。** 探测机器资源给出建议，最终由你拍板。
+|  | 普通视频总结工具 | video-summarize-note |
+|---|---|---|
+| **产出** | 一段文字摘要，读完就没了 | **结构化笔记**（章节 / 要点 / 金句 / 行动项）+ **带时间戳的逐字稿** + **关键画面**，每条都能跳回原视频那一秒 |
+| **生命周期** | 用完即弃 | 自动归档进分类目录、写好 front-matter、记下来源 → **攒成一个能用的知识库** |
+| **隐私** | 视频上传到别人的服务器 | **全流程本地跑**（faster-whisper + ffmpeg），**视频不出你的机器**，不需要任何 API Key |
+| **可复现** | 每次结果都不一样 | 8 步固定流水线 + 参数集中在配置文件 + 114 个单元测试，**同参数同结果** |
+| **纠错** | 不提 | 没有字幕轨时，用识别置信度找出听不清的片段，带术语表热词二次重转；低置信片段会被标出来而不是混过去 |
+| **规模** | 长视频容易崩 | 超过 60 分钟自动切段（每段 50 分钟、重叠 1 分钟），并行处理后拼回一条完整时间轴 |
 
-## 目录结构
+---
+
+## 你的知识库长什么样
+
+处理完的每个视频，会变成归档目录里的一条**带元信息的知识条目**：
 
 ```
-video-to-notes-layered/
-├── SKILL.md                       L0  路由表 + 每步签名
-├── functions/                     L1  8 个函数契约（主 agent 按需读）
-├── references/                    L1/L2  配置、分类表、纠错策略、schema
-├── sub-skills/segment-worker/     L2  子 agent 独占的执行手册（主 agent 永不读）
-├── scripts/                       L3  26 个脚本 + 11 个测试
-├── testcases/unit/                功能级回归用例
-└── tools/                         日志与用例查看器
+我的知识库/
+├── AI与大模型/
+│   └── 大模型应用架构设计/
+│       ├── notes.md          ← 笔记（front-matter 里带分类/标签/来源/时长）
+│       ├── transcript.md     ← 逐字稿（同样带 front-matter）
+│       ├── assets/           ← 入选的关键画面
+│       └── meta.json         ← 机读元信息（分类得分、置信度、原始路径）
+├── 软件工程/
+│   └── ...
+└── 商业与职场/
+    └── ...
 ```
+
+每条笔记的头部都是结构化的，检索和二次加工都能直接用：
+
+```yaml
+---
+title: 大模型应用架构设计
+category: AI 与大模型
+category_id: ai
+tags: [AI 与大模型, 大模型, 提示词, Prompt]
+source: "https://www.bilibili.com/video/BV13f12zEERX"
+duration: 3120.5
+generated_at: "2026-11-30T13:00:40.679Z"
+archived_to: "我的知识库/AI与大模型/大模型应用架构设计"
+---
+```
+
+**分类不是拍脑袋定的** —— 按标题、小节标题、正文里的关键词加权计分（权重 3 / 2 / 1），低于阈值落到「未分类」。规则表在 `references/taxonomy.json`，改它就能改你的库的分类体系。
+
+---
 
 ## 快速开始
 
 ```bash
-# 0. 首次使用：体检 + 确认转写模型（第一次会问你用哪个模型）
-node scripts/self_check.mjs
-node scripts/self_check.mjs --model small      # 确认后写回配置，之后不再问
+git clone https://github.com/h20747909-cloud/video-summarize-note.git
+cd video-summarize-note
 
-# 校验包完整性
-node scripts/lint_skill.mjs .
-node scripts/test_cases.mjs .
-node --test scripts/*.test.mjs
+# 1. 体检：检查 ffmpeg / tesseract / faster-whisper，并探测这台机器的真实算力
+node scripts/self_check.mjs
+
+# 2. 第一次会问你用哪个转写模型 —— 按你的机器选（推荐项已标出来）
+node scripts/self_check.mjs --model small
 ```
 
-### 依赖
+`self_check` 会顺手告诉你这台机器能跑哪个后端（GPU / CPU）、哪些模型已经缓存好了。**确认过一次之后不会再问。**
 
-| 依赖 | 说明 |
-|---|---|
-| Node.js 20+ | 必需 |
-| ffmpeg / ffprobe | 必需（切片、抽帧） |
-| tesseract | 必需，需 `chi_sim` + `eng` 语言包 |
-| Python + faster-whisper | 必需，`pip install faster-whisper` |
-| yt-dlp | 只有处理链接时才需要 |
-
-模型要**提前下载**（`small` 约 460MB），服务器常常上不了 huggingface：
+安装依赖：
 
 ```bash
-python -c "from faster_whisper import WhisperModel; WhisperModel('small')"   # 本地触发下载
-# 再把 ~/.cache/huggingface 拷到服务器
+# 系统依赖
+brew install ffmpeg tesseract          # macOS
+sudo apt install ffmpeg tesseract-ocr tesseract-ocr-chi-sim   # Debian/Ubuntu
+
+# 转写引擎
+pip install faster-whisper yt-dlp
 ```
 
-## 用法
+> 模型需要**提前下载**（`small` 约 460MB）。服务器上不了 huggingface 的话，在本地触发一次下载再把 `~/.cache/huggingface` 拷过去。
+
+---
+
+## 它是怎么工作的
 
 ```
-输入：本地视频路径 或 视频链接
-输出：<视频名>/
-  ├── notes.md              结构化笔记（带分类 front-matter）
-  ├── transcript.md         逐字稿（带分类 front-matter）
-  ├── assets/               入选图片
-  ├── artifacts/            中间产物
-  └── logs/runs/            运行日志
-
-归档：<library_root>/<分类目录>/<视频名>/
+Step 0  self_check          体检 + 确认转写模型
+Step 1  resolve_source      本地文件 或 链接（yt-dlp）
+Step 2  plan_segments       ≤50min 直切 / >60min 按 50min 切、重叠 1min
+Step 3  process_segment     并行派子 agent：转写 → 纠错 → 选图 → 摘要
+Step 4  stitch_transcript   重叠去重 + 边界检测 → 完整逐字稿
+Step 5  compose_notes       章节候选切点 → 骨架落位 → 主 agent 只写标题与摘要
+Step 6  verify_and_export   一致性校验 + 效果度量
+Step 7  tag_and_archive     分类打标签 → 归档进知识库
 ```
 
-B 站链接需要登录态才能拿到 1080P 和 CC 字幕轨（CC 字幕是双路纠错的第二路）：
+设计上有两条硬规矩：
+
+- **主 agent 不读逐字稿正文。** 子 agent 读完自己那段的原文，交给主 agent 的只有结构化摘要和「执行细节」通道。这样上下文不会随视频长度爆炸。
+- **确定性工作全在脚本里。** 切段、落位、算分、打标签、渲染 —— 模型只负责它该负责的判断。
+
+---
+
+## 关键能力
+
+**结构化笔记** —— 章节、要点、金句、行动项，每条带全局时间戳；金句必须能在逐字稿里逐字搜到（`verify_notes` 会验）。
+
+**关键画面** —— 场景切换检测 + 固定间隔兜底，拼成 contact sheet 让模型看图挑帧，选中的回到原视频重抽全分辨率。图片数量按**视频时长折算**，不是固定条数（长视频自动多配）。
+
+**章节切点有据可依** —— 按静音间隔给候选切点，附「间隔几秒 + 前后文」作为证据，主 agent 在候选里挑并命名，而不是凭空分章。
+
+**纠错有第二路** —— 有内嵌字幕轨时走字幕轨 vs ASR 双路比对；没有时，用识别置信度标出听不清的片段，带术语表热词和温度回退二次重转。产物里会标明这一段是双路还是单路。
+
+**细节不丢** —— 命令名、文件名、具体数字这类「执行细节」有专门通道传递，并且被硬校验：某段没交细节直接报错，不会静默丢掉。
+
+**为小服务器设计** —— 1 核 / 3GB 也能跑：转写、抽帧、OCR 共用一把 CPU 锁串行，候选帧存小图，场景检测只解关键帧（实测 3 分钟 1080p：25.9 秒 → 0.46 秒）。
+
+---
+
+## 配置
+
+所有可调参数集中在 **`references/pipeline-config.json`**（单一真源，脚本自动读取）：
+
+| 段 | 管什么 |
+|---|---|
+| `whisper` | 转写模型、后端（GPU/CPU）、计算精度、低置信阈值、重转参数、**模型选项表** |
+| `segmentation` | 切段规则：直切上限、切段下限、段长、重叠、尾段合并阈值 |
+| `selection` | 选图密度（按时长折算，不是固定条数） |
+| `frames` | 抽帧间隔、候选帧上限、小图宽度、是否只解关键帧 |
+| `sections` | 章节候选切点的静音阈值与时长上限 |
+| `taxonomy`（`references/taxonomy.json`） | 你的分类体系：分类名、目录名、关键词 |
+| `library` | 知识库根目录、分类归档行为 |
+| `download` | yt-dlp 参数：UA、清晰度、**登录态 cookie** |
+
+归档根目录第一次用时会问你；不想配也可以让它用默认目录，之后写回配置不再问。
+
+---
+
+## 支持的输入
+
+- **本地视频文件** —— 直接处理
+- **视频链接** —— 通过 yt-dlp 下载（B 站、YouTube 等它支持的站点）
+
+**B 站需要登录态才能拿到完整素材**：无 cookie 时最高只能下 720P（1080P 要大会员），也拿不到 CC 字幕轨 —— 而 CC 字幕正是双路纠错的第二路。配上就都有了：
 
 ```json
 "download": {
@@ -87,21 +163,29 @@ B 站链接需要登录态才能拿到 1080P 和 CC 字幕轨（CC 字幕是双�
 }
 ```
 
-## 切段规则
-
-| 视频时长 | 处理方式 |
-|---|---|
-| ≤ 50 分钟 | 直接处理，不切 |
-| 50–60 分钟 | 直接处理（本地引擎无单次时长上限，拆开没收益） |
-| > 60 分钟 | 每段 50 分钟，相邻段**重叠 1 分钟**；末段不足 20 分钟则并入上一段 |
-
-例：80 分钟 → `0-50` / `49-80`；100 分钟 → 原始 `0-50`/`49-99`/`98-100`，末段并入 → `0-50` / `49-100`。
+---
 
 ## 文档
 
-- [完整说明与改进路线](docs/说明与改进.md) —— 架构、Token 账、效果指标、已知限制、路线图
+- [完整说明与改进路线](docs/说明与改进.md) —— 架构、Token 账、效果指标、已知限制
 - [优化方案](docs/优化方案.md) —— 效果 + Token 双向优化的 14 项方案与执行结果
+
+## Roadmap
+
+- [ ] 知识库索引：跨视频的分类总览页与全文检索
+- [ ] 说话人分离（本地引擎目前恒为 `null`）
+- [ ] 增量处理：按内容指纹缓存，重跑只做变化的部分
+- [ ] 更多导出格式：Obsidian / 飞书文档 / HTML
 
 ## License
 
 MIT
+
+---
+
+<details>
+<summary>skill 包名说明</summary>
+
+仓库名是 `video-summarize-note`；skill 包内的 `SKILL.md` 里 `name` 仍是 `video-to-notes-layered`（改名会影响已安装路径）。两者指的是同一套东西。
+
+</details>

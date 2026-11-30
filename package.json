@@ -1,0 +1,29 @@
+{
+  "name": "video-to-notes-layered",
+  "version": "5.0.0",
+  "description": "把视频转成结构化笔记与逐字稿，并按参考目录打标签归档成知识库的 Agent Skill（本地 faster-whisper 转写，不调用云端 API）",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "lint": "node scripts/lint_skill.mjs .",
+    "test:cases": "node scripts/test_cases.mjs .",
+    "test:unit": "node --test scripts/*.test.mjs",
+    "test": "npm run lint && npm run test:cases && npm run test:unit",
+    "selfcheck": "node scripts/self_check.mjs",
+    "tokens": "node scripts/estimate_tokens.mjs --segments 3 --duration 9000"
+  },
+  "keywords": ["agent-skill", "video", "transcription", "faster-whisper", "knowledge-base", "notes"],
+  "files": [
+    "SKILL.md",
+    "functions/",
+    "references/",
+    "scripts/",
+    "sub-skills/",
+    "testcases/",
+    "tools/"
+  ]
+}

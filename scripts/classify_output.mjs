@@ -139,7 +139,17 @@ async function main() {
     if (match) title = match[1].trim();
   }
 
+  // 视频来源与时长：知识库条目的「出处」信息，必须带上
+  let source = args.source && args.source !== true ? String(args.source) : '';
+  if (!source && transcript) {
+    const match = transcript.match(/^- 来源：`(.+)`/m);
+    if (match) source = match[1].trim();
+  }
+  const duration = args.duration && args.duration !== true ? String(args.duration) : '';
+
   const result = classify({ title, notes, transcript, taxonomy });
+  result.source = source;
+  result.duration = duration;
 
   const rootArg = args.root && args.root !== true ? String(args.root) : (config.library?.root || '');
   const root = rootArg ? path.resolve(expandHome(rootArg)) : null;

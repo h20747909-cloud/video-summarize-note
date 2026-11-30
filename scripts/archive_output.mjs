@@ -88,6 +88,11 @@ async function copyTree(from, to) {
   return count;
 }
 
+/**
+ * 打 front-matter。
+ * 已经打过标签的文件要**替换**掉旧的那段 —— 重新归档时分类、路径、时间都可能变了，
+ * 留着旧标签会让知识库条目指向错误的出处。
+ */
 async function stampFile(filePath, frontMatter) {
   let text = '';
   try {
@@ -95,7 +100,14 @@ async function stampFile(filePath, frontMatter) {
   } catch {
     return false;
   }
-  if (text.startsWith('---\n')) return false; // 已经打过标签
+  if (text.startsWith('---\n')) {
+    const end = text.indexOf('\n---', 4);
+    if (end !== -1) {
+      const rest = text.slice(end + 4).replace(/^\n+/, '');
+      await writeFile(filePath, `${frontMatter}${rest}`, 'utf8');
+      return true;
+    }
+  }
   await writeFile(filePath, `${frontMatter}${text}`, 'utf8');
   return true;
 }
