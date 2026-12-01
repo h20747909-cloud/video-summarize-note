@@ -4,25 +4,137 @@
  *
  * 职责边界：内容由模型产出，markdown 结构、时间戳格式、图片引用由脚本统一渲染，
  * 保证多次运行产出的笔记格式完全一致。
+ *
+ * 渲染结构（参考「总结稿」那种成稿）：
+ *   # 标题
+ *   > 来源 / 时长 / 生成时间
+ *   ## 一、章标题          ← 一级用中文数字
+ *   ### 1.1 小节标题       ← 二级用「父序号.序号」
+ *   #### 1.1.1 子小节      ← 三级
+ *   段落 / 表格 / 引用块 / 列表 / 图片 / 行动项
+ *   ## 附：关键人物/事件速查表
+ *   ## 附：视频核心论点（可摘录）
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
-import { parseArgs, requireArg, readJson, writeText, formatTimestamp } from './lib.mjs';
+import { parseArgs, requireArg, readJson, writeText, formatTimestamp, chineseNumber } from './lib.mjs';
 
-function renderPoints(points) {
-  return (points || []).map((point) => {
-    const stamp = point.t !== undefined && point.t !== null ? `\`${formatTimestamp(point.t)}\` ` : '';
-    const speaker = point.speaker ? `（${point.speaker}）` : '';
-    return `- ${stamp}${point.text || ''}${speaker}`;
+function stampOf(t) {
+  return t === undefined || t === null ? '' : `〔${formatTimestamp(t)}〕`;
+}
+
+/** 段落块：段首带时间戳。 */
+function renderParagraph(block) {
+  return `${stampOf(block.t)}${block.text || ''}`.trim();
+}
+
+/** 表格块：表头 + 数据行。列数不齐时补空列，不截断。 */
+function renderTable(block) {
+  const headers = (block.headers || []).map((cell) => String(cell ?? ''));
+  const rows = (block.rows || []).map((row) => {
+    const cells = (row || []).map((cell) => String(cell ?? ''));
+    while (cells.length < headers.length) cells.push('');
+    return cells.slice(0, Math.max(headers.length, 1));
+  });
+  const width = Math.max(headers.length, ...rows.map((row) => row.length), 1);
+  const pad = (row) => {
+    const copy = [...row];
+    while (copy.length < width) copy.push('');
+    return copy;
+  };
+  const lines = [];
+  if (block.caption) lines.push(`**${block.caption}**`, '');
+  lines.push(`| ${pad(headers).join(' | ')} |`);
+  lines.push(`|${Array(width).fill('---').join('|')}|`);
+  for (const row of rows) lines.push(`| ${pad(row).join(' | ')} |`);
+  return lines;
+}
+
+/** 列表块：items 是字符串或 {text, t}。 */
+function renderList(block) {
+  const ordered = block.ordered === true;
+  return (block.items || []).map((item, index) => {
+    const text = typeof item === 'string' ? item : (item?.text || '');
+    const t = typeof item === 'string' ? null : item?.t;
+    const prefix = ordered ? `${index + 1}. ` : '- ';
+    return `${prefix}${stampOf(t)}${text}`.trim();
   });
 }
 
-function renderImages(images) {
-  return (images || []).map((image, i) => {
+/** 引用块：> 原文。 */
+function renderQuote(block) {
+  return `> ${block.text || ''}${block.t !== undefined && block.t !== null ? ` \`${formatTimestamp(block.t)}\`` : ''}`;
+}
+
+/** 图片块：图 + 图注。 */
+function renderImages(images, counter) {
+  const lines = [];
+  for (const image of images || []) {
+    counter.n += 1;
     const stamp = image.t !== undefined && image.t !== null ? `（${formatTimestamp(image.t)}）` : '';
     const caption = image.caption ? ` — ${image.caption}` : '';
-    return `![${image.caption || `关键画面 ${i + 1}`}](${image.file})\n\n*图 ${i + 1}${stamp}${caption}*`;
+    lines.push(`![${image.caption || `关键画面 ${counter.n}`}](${image.file})`);
+    lines.push('');
+    lines.push(`*图 ${counter.n}${stamp}${caption}*`);
+    lines.push('');
+  }
+  return lines;
+}
+
+function renderBlocks(blocks, counter) {
+  const lines = [];
+  for (const block of blocks || []) {
+    switch (block.type) {
+      case 'paragraph':
+        lines.push(renderParagraph(block), '');
+        break;
+      case 'table':
+        lines.push(...renderTable(block), '');
+        break;
+      case 'list':
+        lines.push(...renderList(block), '');
+        break;
+      case 'quote':
+        lines.push(renderQuote(block), '');
+        break;
+      case 'image':
+        lines.push(...renderImages([block], counter));
+        break;
+      case 'actions':
+        lines.push('**行动项**', '');
+        for (const item of block.items || []) {
+          const text = typeof item === 'string' ? item : (item?.text || '');
+          lines.push(`- [ ] ${text}`);
+        }
+        lines.push('');
+        break;
+      default:
+        break;
+    }
+  }
+  return lines;
+}
+
+/**
+ * 渲染一个章节节点。
+ * depth 0 = 章（一、二、…），1 = 小节（1.1），2 = 子小节（1.1.1）。
+ * numberPath 是祖先序号链，例如 [3, 4] -> "3.4"。
+ */
+function renderNode(node, depth, numberPath, lines, counter) {
+  const heading = depth === 0
+    ? `## ${chineseNumber(numberPath[0])}、${node.title || '未命名章节'}`
+    : `${'#'.repeat(Math.min(depth + 2, 6))} ${numberPath.join('.')} ${node.title || '未命名小节'}`;
+
+  lines.push(heading, '');
+  if (node.lead) {
+    lines.push(node.lead, '');
+  }
+  lines.push(...renderBlocks(node.blocks, counter));
+
+  const children = node.sections || [];
+  children.forEach((child, index) => {
+    renderNode(child, depth + 1, [...numberPath, index + 1], lines, counter);
   });
 }
 
@@ -42,47 +154,23 @@ export function renderNotes(content, meta = {}) {
     lines.push('');
   }
 
-  const sections = content.sections || [];
-  sections.forEach((section, i) => {
-    const range = section.start !== undefined && section.end !== undefined
-      ? ` \`${formatTimestamp(section.start)}–${formatTimestamp(section.end)}\``
-      : '';
-    lines.push(`## ${i + 1}. ${section.title || '未命名章节'}${range}`);
-    lines.push('');
-
-    const points = renderPoints(section.points);
-    if (points.length) {
-      lines.push(...points);
-      lines.push('');
-    }
-
-    const quotes = section.quotes || [];
-    if (quotes.length) {
-      lines.push('**金句**');
-      lines.push('');
-      for (const quote of quotes) {
-        const stamp = quote.t !== undefined && quote.t !== null ? ` \`${formatTimestamp(quote.t)}\`` : '';
-        lines.push(`> ${quote.text || ''}${stamp}`);
-        lines.push('');
-      }
-    }
-
-    const images = renderImages(section.images);
-    if (images.length) {
-      lines.push(...images);
-      lines.push('');
-    }
-
-    const actions = section.actions || [];
-    if (actions.length) {
-      lines.push('**行动项**');
-      lines.push('');
-      for (const action of actions) {
-        lines.push(`- [ ] ${typeof action === 'string' ? action : action.text || ''}`);
-      }
-      lines.push('');
-    }
+  const counter = { n: 0 };
+  const chapters = content.chapters || [];
+  chapters.forEach((chapter, index) => {
+    renderNode(chapter, 0, [index + 1], lines, counter);
   });
+
+  for (const appendix of content.appendices || []) {
+    lines.push(`## 附：${appendix.title || '附录'}`, '');
+    if (appendix.type === 'table') {
+      lines.push(...renderTable(appendix), '');
+    } else if (appendix.type === 'list') {
+      for (const item of appendix.items || []) {
+        lines.push(`${appendix.ordered === false ? '- ' : '1. '}${typeof item === 'string' ? item : (item?.text || '')}`);
+      }
+      lines.push('');
+    }
+  }
 
   const glossary = content.glossary || [];
   if (glossary.length) {
@@ -118,7 +206,7 @@ async function main() {
     meta = { source: info.input, duration: info.duration };
   }
   await writeText(out, renderNotes(content, meta));
-  process.stdout.write(`[NOTES] sections=${(content.sections || []).length} -> ${out}\n`);
+  process.stdout.write(`[NOTES] chapters=${(content.chapters || []).length} -> ${out}\n`);
 }
 
 
