@@ -176,7 +176,7 @@ Read `{{correction_policy}}`（通用纠错纪律，始终读）与 `{{glossary}
 
 相邻两段之间有重叠（重叠时长由脚本按配置处理），前一段和后一段会各自转写一遍。本段**只负责自己范围内的内容**，去重由主 agent 的拼接脚本做，不用管。
 
-### 6. 写摘要
+### 6. 写摘要与小节
 
 Write `$P.summary.json`：
 
@@ -184,24 +184,49 @@ Write `$P.summary.json`：
 {
   "part_id": "part-01",
   "status": "ok",
-  "summary": "本段 150-300 字概述",
-  "keypoints": [{ "text": "要点1", "t": 123.4 }],
+  "correction_mode": "asr_only",
+  "sections": [
+    {
+      "title": "谁在为低工资买单",
+      "start": 0.0,
+      "end": 142.5,
+      "paragraphs": [{ "text": "这一节在讲什么，2-4 句成文", "t": 12.0 }],
+      "lists": [{ "ordered": false, "items": [{ "text": "并列要点", "t": 30.0 }] }],
+      "tables": [{ "caption": "对比表", "headers": ["A", "B"], "rows": [["x", "y"]], "t": 40.0 }],
+      "quotes": [{ "text": "逐字稿中原文摘句", "t": 50.0 }],
+      "emphasis": [{ "text": "值得加粗的整句原文", "t": 60.0 }],
+      "gaps": [{ "at": 80.0, "note": "这里没转写出内容" }],
+      "images": [{ "file": "assets/xxx.png", "t": 90.0, "caption": "画面说明" }]
+    }
+  ],
   "details": [{ "kind": "command", "text": "npm start", "t": 123.4, "note": "启动项目的命令" }],
-  "quotes": [{ "text": "逐字稿中原文摘句", "t": 123.4 }],
-  "images": [{ "file": "assets/xxx.png", "t": 123.4, "caption": "画面说明" }]
+  "timeline": [{ "time": "1914.1.5", "name": "福特五美元日薪", "meaning": "离职率从 370% 降到 16%" }],
+  "claims": [{ "text": "低工资≠低成本", "t": 130.0 }]
 }
 ```
 
-`keypoints[].t` 与 `details[].t` 是**视频全局秒**（和逐字稿同一条时间轴，不是段内相对时间）。你本来就手握本段逐字稿，每条要点对应哪一句你一眼就知道 —— **写 `t` 是零成本的，别留空、别估**。主 agent 靠 `t` 机械落位，有了 `t` 它就不用回查逐字稿找位置。
+**你这一层是「内容」的作者**：主 agent 只看你的小节标题和摘要来编章，不读逐字稿正文。所以段落要成文、能独立读懂，不要写成「这里讲了 A，然后讲了 B」这种提纲。
 
-`quotes[].text` 必须能在逐字稿里逐字找到。`images[].file` 用相对 `work_dir` 的路径。
+几条硬规矩：
+
+- `start` / `end` 是**全局秒**，要覆盖本节全部内容，不要留空档。小节之间可以轻微重叠（脚本会裁）。
+- `paragraphs[].t` 是该段第一句话的时间；`quotes` / `emphasis` 的 `text` 必须能在逐字稿里**逐字找到**（`verify` 会验，找不到直接判失败）。
+- `emphasis` 只标真正值得强调的整句原文，一节最多 2 条。
+- `tables` 只在**有可比数据**时写（对照表、对比表）。**数字必须来自逐字稿**，不要为了表格好看而编。
+- `lists` 只在内容本身是并列清单时才写（可枚举的步骤、并列条款）。
+- `gaps` 是**确认缺料**的位置 —— 只有你明确知道那里没转写出内容（音频缺失、识别完全失败）才写。静默、标点、话题切换都不算缺料，写错了会在成稿里留一个假的断点。
+- `details` 是**给主 agent 保留的执行细节**：具体命令、文件名、路径、插件名、工具名、具体数字与限制值。
+  形如 `{ "kind": "command|filename|path|tool|plugin|number|term|other", "text": "...", "t": 123.4, "note": "..." }`。
+  只写逐字稿里真实出现的，不要推测；段落里已概括过的不必重复。
+  **主 agent 不读逐字稿正文，details 是它唯一能拿到这类细节的通道 —— 这一项写漏了，主 agent 的笔记就会丢掉命令名、文件名这类信息。**
+- `timeline` 是全篇级的人物/事件时间线（时间 + 人物/事件 + 意义），`claims` 是全篇级的核心论点。两者都会汇进成稿结尾的附表，没有就别写。
 
 ### 7. 回执
 
 最后只回这段 JSON，**不要贴逐字稿正文**：
 
 ```json
-{ "part_id": "part-01", "status": "ok", "summary": "...", "keypoints": [{ "text": "...", "t": 123.4 }], "images": ["assets/x.png"], "notes": "" }
+{ "part_id": "part-01", "status": "ok", "sections": [{ "title": "…", "start": 0, "end": 142.5 }], "notes": "" }
 ```
 
 ## Errors

@@ -9,7 +9,7 @@
 
 Most video summarizers hand you a paragraph of text that you forget five minutes later. This Skill does two things:
 
-1. **Lets you watch a video in far less time** — structured notes + a timestamped transcript + key frames, where every single line points back to a second in the original video.
+1. **Lets you watch a video in far less time** — a finished summary + a timestamped readable transcript + key frames, where every paragraph points back to a second in the original video.
 2. **Turns the videos you've watched into a knowledge base** — each video is automatically categorized, tagged, credited with its source, and filed into a directory. The more videos you feed it, the thicker your library gets.
 
 [中文文档](README.md) · [Full design notes](docs/说明与改进.md)
@@ -20,7 +20,7 @@ Most video summarizers hand you a paragraph of text that you forget five minutes
 
 |  | Typical video summarizer | video-summarize-note |
 |---|---|---|
-| **Output** | One block of prose, gone after you read it | **Structured notes** (sections / key points / quotes / action items) + a **timestamped transcript** + **key frames** — every item jumps back to its moment in the video |
+| **Output** | One block of prose, gone after you read it | A **finished summary** (numbered chapters / prose paragraphs / comparison tables / quote blocks / appendices) + a **timestamped readable transcript** + **key frames** — every paragraph jumps back to its moment in the video |
 | **Lifecycle** | Read once, discarded | Filed into a categorized directory with front-matter and source attribution → **it accumulates into a usable knowledge base** |
 | **Privacy** | Your video goes to someone else's server | **Everything runs locally** (faster-whisper + ffmpeg). **The video never leaves your machine**, and no API key is needed |
 | **Reproducibility** | Every run gives a different answer | A fixed 8-step pipeline, all knobs in one config file, **114 unit tests** — same inputs, same output |
@@ -37,8 +37,8 @@ Every processed video becomes a **knowledge entry with metadata** in your archiv
 my-library/
 ├── AI & LLMs/
 │   └── Architecting LLM Applications/
-│       ├── notes.md          ← notes (front-matter carries category / tags / source / duration)
-│       ├── transcript.md     ← transcript (same front-matter)
+│       ├── notes.md          ← summary notes (front-matter carries category / tags / source / duration)
+│       ├── transcript.md     ← readable transcript (same front-matter)
 │       ├── assets/           ← the selected key frames
 │       └── meta.json         ← machine-readable metadata (category score, confidence, origin path)
 ├── Software Engineering/
@@ -125,27 +125,31 @@ pip install faster-whisper yt-dlp
 Step 0  self_check          health check + pick the transcription model
 Step 1  resolve_source      local file or URL (via yt-dlp)
 Step 2  plan_segments       ≤50min as-is / >60min split into 50min chunks, 1min overlap
-Step 3  process_segment     parallel sub-agents: transcribe → correct → pick frames → summarize
-Step 4  stitch_transcript   de-overlap + boundary detection → one continuous transcript
-Step 5  compose_notes       section candidates → skeleton → the agent only writes titles & summary
+Step 3  process_segment     parallel sub-agents: transcribe → correct → pick frames → cut sections & write prose
+Step 4  stitch_transcript   de-overlap + merge sections + assemble paragraphs → readable transcript
+Step 5  compose_notes       place blocks → the agent groups sections into chapters and names them
 Step 6  verify_and_export   consistency checks + effect metrics
 Step 7  tag_and_archive     classify, tag, and file it into the knowledge base
 ```
 
 Two rules hold the design together:
 
-- **The main agent never reads the transcript body.** A sub-agent reads its own segment and hands back only a structured summary plus a dedicated "execution details" channel. Context stays flat no matter how long the video is.
+- **The main agent never reads the transcript body.** A sub-agent reads its own segment and hands back finished content — sections, prose paragraphs, tables, quotes. The main agent sees only section titles and time ranges, and its job is to group them into chapters and name them. Context stays flat no matter how long the video is.
 - **Deterministic work lives in scripts.** Segmentation, placement, scoring, tagging, rendering — the model only does the judgement calls.
 
 ---
 
 ## Capabilities
 
-**Structured notes** — sections, key points, quotes, action items, each with a global timestamp. Quotes must be findable verbatim in the transcript, and `verify_notes` enforces it.
+**Two finished documents, not two data dumps** — `notes.md` is a summary you can read as-is: multi-level chapter numbering (`一、` / `1.1` / `1.1.1`), prose paragraphs, comparison tables, quote blocks and key frames, closing with a people-and-events lookup table and a quotable-claims list. `transcript.md` is a readable transcript: split by topic (headings carry the time range), sentences assembled into paragraphs, key lines bolded, quotes pulled into their own blocks, every paragraph stamped with the timestamp you can jump back to.
+
+**Content is checkable** — quotes must be findable verbatim in the transcript (`verify_notes` enforces it), table rows must match their header width, and paragraphs are checked by phrase-level coverage against the source: rewritten wording doesn't count, runs of original wording do. Invented content gets caught.
 
 **Key frames** — scene-change detection plus a fixed-interval fallback, tiled into contact sheets the model reviews, with the picks re-extracted at full resolution from the source. The image budget scales with **video duration**, not a fixed count.
 
-**Section boundaries with evidence** — candidate cuts come from silence gaps, each carrying "how long was the gap + what was said around it", so the main agent picks and names sections instead of inventing them.
+**Section boundaries with evidence** — the sub-agent holds its segment's raw transcript, so it cuts the segment where the topic actually turns and names each section; the boundaries carry time ranges, and the main agent receives a ready-made table of contents to group into chapters.
+
+**Prose has to be grounded** — paragraphs aren't written from scratch, they're rewritten from the source. The checker measures phrase-level coverage against the original: reworded phrasing doesn't count, runs of original wording do. An invented paragraph can't produce a long matching run.
 
 **Correction has a second source** — with an embedded subtitle track, the subtitle and the ASR output are compared directly. Without one, recognition confidence marks the shaky segments and they're re-transcribed with glossary hotwords and temperature fallback. The output records which segments had dual-source coverage.
 
