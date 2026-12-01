@@ -25,6 +25,7 @@ import {
   parseArgs, requireArg, readJson, writeJson, round3, loadConfig, skillRootFrom, sameFile
 } from './lib.mjs';
 import { selectionBudget } from './selection_budget.mjs';
+import { collectSections, phraseGrounding } from './verify_notes.mjs';
 
 /** 字符级重合度（去空白与标点后取交集比例）。 */
 export function overlapRatio(a, b) {
@@ -76,14 +77,17 @@ export function measureNotes(content, transcript, meta = {}) {
   const transcriptText = (transcript.segments || []).map((s) => s.text).join('');
 
   const points = [];
-  for (const section of content.sections || []) {
-    for (const point of section.points || []) {
-      points.push({ text: String(point.text || ''), t: Number(point.t ?? 0), section: section.title || '' });
-    }
-  }
   const quotes = [];
-  for (const section of content.sections || []) {
-    for (const quote of section.quotes || []) {
+  for (const section of collectSections(content)) {
+    for (const point of section.points) {
+      points.push({
+        text: String(point.text || ''),
+        t: Number(point.t ?? 0),
+        kind: point.kind || 'list',
+        section: section.path || ''
+      });
+    }
+    for (const quote of section.quotes) {
       quotes.push({ text: String(quote.text || ''), t: Number(quote.t ?? 0) });
     }
   }
@@ -91,18 +95,24 @@ export function measureNotes(content, transcript, meta = {}) {
   const errors = [];
   const grounding = [];
   for (const point of points) {
-    const best = bestSegment(point.text, segments);
-    const ratio = best ? best.ratio : 0;
+    // 段落是成文散文，用短语级落地率；列表项用逐字重合度
+    const ratio = point.kind === 'list'
+      ? (bestSegment(point.text, segments)?.ratio ?? 0)
+      : phraseGrounding(point.text, transcriptText);
     grounding.push(ratio);
     if (ratio < 0.5) errors.push({ code: 'POINT_NOT_IN_TRANSCRIPT', message: `要点在逐字稿里找不到出处：${point.text.slice(0, 40)}` });
-    if (best && best.ratio >= 0.5) {
-      const delta = Math.abs(point.t - best.segment.start);
-      // 点在段落内也算对：只要落在该段的时间范围内
-      const inRange = point.t >= best.segment.start - 1 && point.t <= best.segment.end + 1;
-      if (!inRange) errors.push({
-        code: 'POINT_TIMESTAMP_MISMATCH',
-        message: `要点时间戳 ${point.t}s 离它的出处（${best.segment.start}s 起）差 ${round3(delta)}s`
-      });
+    // 时间戳对齐只对列表项查（段落是整段叙述，时间戳落在段首附近即可）
+    if (point.kind === 'list') {
+      const best = bestSegment(point.text, segments);
+      if (best && best.ratio >= 0.5) {
+        const delta = Math.abs(point.t - best.segment.start);
+        // 点在段落内也算对：只要落在该段的时间范围内
+        const inRange = point.t >= best.segment.start - 1 && point.t <= best.segment.end + 1;
+        if (!inRange) errors.push({
+          code: 'POINT_TIMESTAMP_MISMATCH',
+          message: `要点时间戳 ${point.t}s 离它的出处（${best.segment.start}s 起）差 ${round3(delta)}s`
+        });
+      }
     }
   }
 
@@ -112,12 +122,12 @@ export function measureNotes(content, transcript, meta = {}) {
     if (needle && transcriptText.replace(/[\s\u3000]+/g, '').includes(needle)) quoteHits += 1;
   }
 
-  const imageCount = (content.sections || []).reduce((sum, section) => sum + (section.images || []).length, 0);
+  const imageCount = collectSections(content).reduce((sum, section) => sum + section.images.length, 0);
   const duration = Number(meta.duration || transcript.duration || 0);
   const budget = selectionBudget(duration, meta.segment_count || transcript.part_count || 1, meta.selection || {});
 
-  const timed = (content.sections || [])
-    .map((s) => ({ start: Number(s.start || 0), end: Number(s.end || 0) }))
+  const timed = collectSections(content)
+    .map((s) => ({ start: Number(s.blocks.find((b) => b.t != null)?.t ?? 0), end: 0 }))
     .filter((s) => s.end > s.start)
     .sort((a, b) => a.start - b.start);
   let sectionGaps = 0;

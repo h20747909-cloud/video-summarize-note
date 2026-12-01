@@ -113,6 +113,44 @@ export function normalizeText(text) {
     .toLowerCase();
 }
 
+/** 中文数字（章编号用）：1→一, 10→十, 11→十一, 20→二十, 21→二十一。 */
+export function chineseNumber(value) {
+  const n = Math.floor(Number(value) || 0);
+  if (!Number.isFinite(n) || n <= 0) return String(n);
+  const digits = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+  if (n < 10) return digits[n];
+  if (n === 10) return '十';
+  if (n < 20) return `十${digits[n % 10]}`;
+  if (n < 100) {
+    const tens = digits[Math.floor(n / 10)];
+    const ones = n % 10;
+    return `${tens}十${ones ? digits[ones] : ''}`;
+  }
+  return String(n);
+}
+
+/** 时间区间：00:00–02:22。 */
+export function formatRange(start, end) {
+  const hasStart = start !== undefined && start !== null;
+  const hasEnd = end !== undefined && end !== null;
+  if (!hasStart && !hasEnd) return '';
+  if (!hasEnd) return formatTimestamp(start);
+  if (!hasStart) return formatTimestamp(end);
+  return `${formatTimestamp(start)}–${formatTimestamp(end)}`;
+}
+
+/** 逐字稿分段拼成一段：句子之间补空格（中文不加），保留原文。 */
+export function joinSegmentTexts(texts) {
+  return (texts || [])
+    .map((text) => String(text || '').trim())
+    .filter(Boolean)
+    .reduce((acc, text, index) => {
+      if (index === 0) return text;
+      const needsSpace = /[A-Za-z0-9]$/.test(acc) && /^[A-Za-z0-9]/.test(text);
+      return acc + (needsSpace ? ' ' : '') + text;
+    }, '');
+}
+
 export function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
