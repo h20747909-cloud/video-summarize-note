@@ -1,7 +1,7 @@
 {
   "name": "video-to-notes-layered",
-  "version": "5.0.0",
-  "description": "把视频转成结构化笔记与逐字稿，并按参考目录打标签归档成知识库的 Agent Skill（本地 faster-whisper 转写，不调用云端 API）",
+  "version": "6.0.0",
+  "description": "把视频变成能直接读的总结稿与文字稿，并按参考目录打标签归档成知识库的 Agent Skill（本地 faster-whisper 转写，不调用云端 API）",
   "type": "module",
   "private": true,
   "license": "MIT",

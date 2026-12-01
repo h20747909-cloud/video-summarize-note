@@ -29,12 +29,13 @@
    - `QUOTE_NOT_IN_TRANSCRIPT` → 换一条能在逐字稿中定位的金句，或删掉该金句。
    - `TIMESTAMP_OUT_OF_RANGE` → 修正时间戳。
    - `IMAGE_MISSING` → 修正图片相对路径，或移除该图片条目。
-   - `EMPTY_SECTION` → 补要点或删掉该章节。
+   - `EMPTY_SECTION` → 补内容块或删掉该小节。
+   - `TABLE_ROW_MISMATCH` → 表格某行的列数与表头不一致，补齐或删列。
    - `DETAILS_EMPTY` → 回到对应段的 `summary.json`，把该段真实出现的命令名、文件名、具体数字补进 `details`。
 3. `warnings` 只提示不阻断，但要逐条看一眼：
    - `POINT_NOT_IN_TRANSCRIPT` —— 要点与逐字稿的字符重合度低于 `notes.grounding_min_ratio`。**要点是概括句，天然比原文少字**，轻微偏低很正常；明显为 0 才要去查是不是编的。
    - `IMAGE_DENSITY_LOW` —— 图片数低于按时长折算的目标。纯口播视频是正常的；有画面的视频就该补。
-   - `SECTION_GAP` —— 章节之间有超过 10 分钟的空洞。
+   - `SECTION_GAP` —— 小节之间有超过 10 分钟的空洞。
 4. 执行 `node scripts/measure_notes.mjs --content <notes_content> --transcript <transcript> --media-info <media_info> --summaries <artifacts/cut> --out <work_dir>/artifacts/metrics.json`，把效果指标落盘：
    - `point_grounding_rate` —— 要点能在逐字稿里找到出处的比例
    - `point_timestamp_error_median` / `_p95` —— 要点时间戳与它真正出处的偏差

@@ -11,8 +11,8 @@ description: 把视频变成知识库里的一条条目：产出结构化笔记�
 
 两份可交付的产物：
 
-- `notes.md` —— 结构化笔记：章节、要点、金句、行动项，每条带时间戳，章节内嵌精选关键画面
-- `transcript.md` —— 逐字稿：逐句带全局时间戳、说话人、来源标注（`[字幕]` / `[ASR]` / `[修正]`）
+- `notes.md` —— 总结稿：章 → 小节的多级编号结构（一、/ 1.1 / 1.1.1），正文是段落、表格、引用块与关键画面，结尾可带「人物事件速查表」「核心论点」两个附录
+- `transcript.md` —— 文字稿：按话题分节（标题带时间范围），成段的可读正文，关键句加粗、金句独立成引用块，每段标出可回溯的时间戳
 
 写完后按参考目录（`references/taxonomy.json`）打上分类标签，归档到知识库的对应分类目录，并刷新知识库索引。
 
@@ -30,7 +30,7 @@ description: 把视频变成知识库里的一条条目：产出结构化笔记�
   - L1 契约：`functions/*.md` 与 `references/dispatch-template.md`、`references/note-schema.md`。主 agent 按需读，每个文件读完即止。
   - L2 执行手册：`sub-skills/segment-worker/`。**主 agent 永远不读**，子 agent 自己 Read。
   - L3 脚本：`scripts/*.mjs`。谁都不读代码，只跑命令行。
-- **主 agent 不读逐字稿正文。** 逐字稿全文只由 `stitch_transcript` 脚本消费；主 agent 只读各段的 `summary.json`。确实需要原文时，用 Read 带 `offset`/`limit` 读指定区间。
+- **主 agent 不读逐字稿正文。** 逐字稿全文只由 `stitch_transcript` 脚本消费；主 agent 只读各段的 `summary.json` 里的小节标题与时间范围。确实需要原文时，用 Read 带 `offset`/`limit` 读指定区间。
 - **主 agent 不读 `sub-skills/` 下任何文件。** 子 agent 的执行细节由子 agent 自己加载。
 - **内容归模型，格式归脚本。** 模型产出结构化 JSON，脚本负责渲染 markdown、时间戳格式、图片引用，保证多次运行格式一致。
 - **确定性工作一律进 `scripts/`。** 环境自检、媒体探测、切段规划、音频切分、本地转写、字幕解析、双路对齐、抽帧去重、OCR、拼接、渲染、校验、分类、归档，全部是脚本。
@@ -75,6 +75,8 @@ description: 把视频变成知识库里的一条条目：产出结构化笔记�
 
 Step 3 对每一段并发派发一个子 agent；主 agent 只负责派发、等待、收集回执。
 **转写本身是串行的** —— 脚本用一把共享的 CPU 锁把 ASR、抽帧、OCR 排队，避免在小内存机器上互相踩。
+
+内容的分工：**子 agent 写内容**（切小节、成段落、整理表格与引用），**脚本做落位**（按时间戳归位），**主 agent 编结构**（把小节编成章、起标题）。主 agent 不读逐字稿正文。
 
 ## Output Scope
 

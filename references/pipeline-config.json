@@ -79,11 +79,18 @@
     "ocr_lang": "chi_sim+eng"
   },
   "sections": {
-    "_comment": "章节候选切点：静音间隔 >= min_gap_seconds 视为候选切点；超长无停顿段按 max_section_seconds 强切。context_chars 是切点证据里左右文案的截取长度。",
+    "_comment": "章节候选切点：静音间隔 >= min_gap_seconds 视为候选切点；超长无停顿段按 max_section_seconds 强切。context_chars 是切点证据里左右文案的截取长度。max_section_seconds 调小到 240：切出来的「小节」是骨架的最小单位，主 agent 再把小节编成「章 → 小节 → 子小节」的树（参考稿的 一、/ 1.1 / 1.1.1）。粒度粗了就编不出三级结构，粒度细了主 agent 的命名成本上升。",
     "min_gap_seconds": 8,
-    "max_section_seconds": 600,
-    "min_section_seconds": 60,
+    "max_section_seconds": 240,
+    "min_section_seconds": 45,
     "context_chars": 60
+  },
+  "narrative": {
+    "_comment": "文字稿（可读逐字稿）的成段规则。段落由脚本从逐字稿分段机械拼成：累计到 paragraph_max_chars 且以句末标点收尾就断段；两段之间静默超过 paragraph_gap_seconds 也断段。paragraph_min_chars 是段落的最小长度，太碎的句子先攒着。emphasis 是子 agent 标出来的加粗句（必须能在逐字稿里逐字找到），gap 是**确认**缺料的位置 —— 静默和标点都不能证明缺料，只有子 agent 明确说那里没转写出来才算。",
+    "paragraph_max_chars": 260,
+    "paragraph_min_chars": 40,
+    "paragraph_gap_seconds": 1.5,
+    "gap_marker": "转写断点"
   },
   "selection": {
     "_comment": "选图数量按视频时长折算，不再用固定条数：旧的固定值是按 7 分钟一段设计的，切段改成 50 分钟后长视频的图片密度塌了 4-6 倍。目标张数 = 时长(分钟) × images_per_minute，绝对上下限只做兜底。算法见 scripts/selection_budget.mjs。",
@@ -113,8 +120,12 @@
     "segments_per_minute": 12
   },
   "notes": {
-    "_comment": "笔记校验的可调阈值。grounding_min_ratio 是要点与逐字稿的字符重合度下限，低于它报 POINT_NOT_IN_TRANSCRIPT（告警级，不阻断交付）—— 要点是概括句，阈值太严会误报。",
-    "grounding_min_ratio": 0.5
+    "_comment": "笔记校验的可调阈值与附录标题。grounding_min_ratio 是要点与逐字稿的字符重合度下限，低于它报 POINT_NOT_IN_TRANSCRIPT（告警级，不阻断交付）—— 要点是概括句，阈值太严会误报。appendix_titles 是两个附录的默认标题：人物/事件速查表来自子 agent 的 events（时间线 + 意义），核心论点来自 claims（可摘录的判断句）。没有对应数据就不渲染这个附录。",
+    "grounding_min_ratio": 0.5,
+    "appendix_titles": {
+      "timeline": "关键人物/事件速查表",
+      "claims": "视频核心论点（可摘录）"
+    }
   },
   "library": {
     "_comment": "分类归档。root 为空时首次使用会询问使用者配置；使用者不配置就用 default_root 并写回本文件，下次不再问。",

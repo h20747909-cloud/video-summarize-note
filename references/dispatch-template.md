@@ -41,10 +41,11 @@
 {
   "part_id": "{{PART_ID}}",
   "status": "ok | degraded | failed",
-  "summary": "本段 150-300 字概述",
-  "keypoints": [{"text": "要点1", "t": 123.4}],
-  "quotes": [{"text": "原文摘句", "t": 123.4}],
-  "images": [{"file": "assets/xxx.png", "t": 123.4, "caption": "画面说明"}],
+  "sections": [
+    { "title": "小节标题", "start": 0.0, "end": 142.5 }
+  ],
   "notes": "降级原因或异常说明，没有则留空"
 }
 ```
+
+回执只报小节的标题与时间范围 —— 主 agent 用它编章，段落与表格由脚本从 `summary.json` 直接落位。**不要把逐字稿正文或段落贴回来。**
