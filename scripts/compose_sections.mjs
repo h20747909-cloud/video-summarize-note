@@ -26,6 +26,7 @@ import {
   parseArgs, requireArg, readJson, writeJson, round3, loadConfig, skillRootFrom, sameFile
 } from './lib.mjs';
 import { mergeSections } from './stitch_transcript.mjs';
+import { suggestSections } from './suggest_sections.mjs';
 
 /** 回执里的 keypoints/details 兼容两种形态：带 t 的对象，或裸字符串（老格式）。 */
 export function normalizeItems(items, fallbackT = null) {
@@ -153,9 +154,10 @@ async function main() {
 
   // 小节：优先用拼接阶段已合并好的（子 agent 给的）小节
   let sections = [];
+  let transcript = null;
   if (args.transcript && args.transcript !== true) {
     try {
-      const transcript = await readJson(path.resolve(String(args.transcript)));
+      transcript = await readJson(path.resolve(String(args.transcript)));
       sections = (transcript.sections || []).map((section) => ({
         id: section.id,
         title: section.title,
@@ -176,6 +178,10 @@ async function main() {
   if (args.candidates && args.candidates !== true) {
     const payload = await readJson(path.resolve(String(args.candidates)));
     candidates = payload.sections || [];
+  } else if (!sections.length && transcript) {
+    // 子 agent 没给小节：按静音间隔自己算候选切点兜底，别让这一步空手而归
+    const config = await loadConfig(skillRootFrom(import.meta.url));
+    candidates = suggestSections(transcript.segments || [], config.sections || {}).sections;
   }
 
   let title = '';

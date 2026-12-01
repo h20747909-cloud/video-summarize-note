@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildSkeleton, collectBlocks, normalizeItems } from './compose_sections.mjs';
 import { mergeNotes } from './merge_notes.mjs';
+import { suggestSections } from './suggest_sections.mjs';
 
 const sections = [
   {
@@ -83,6 +84,17 @@ test('子 agent 没给小节时用候选切点兜底', () => {
   assert.equal(skeleton.sections.length, 2);
   assert.equal(skeleton.sections[0].start, 0);
   assert.equal(skeleton.sections[1].start, 120);
+});
+
+test('按静音间隔算候选切点的兜底路径可用', () => {
+  const segments = [
+    { start: 0, end: 5, text: '第一句。' },
+    { start: 5, end: 10, text: '第二句。' },
+    { start: 60, end: 65, text: '停顿之后。' }
+  ];
+  const candidates = suggestSections(segments, { min_gap_seconds: 8, max_section_seconds: 240, min_section_seconds: 45 }).sections;
+  assert.ok(candidates.length >= 1, '长停顿应当切出候选小节');
+  assert.equal(candidates[0].start, 0);
 });
 
 test('合并：编辑层编章，小节内容保留骨架的', () => {
