@@ -29,11 +29,27 @@ function renderParagraph(block) {
   return `${stampOf(block.t)}${block.text || ''}`.trim();
 }
 
+/**
+ * 表格单元格的转义。
+ * GFM 用 `|` 分列、用换行分行 —— 单元格里出现这两个字符会把整张表打散：
+ * `A|B` 会多出一列，单元格里的换行会把一行截成两行。
+ *
+ * 竖线前的**整段**反斜杠都要翻倍：解析器按「反斜杠 + 标点」成对消费，
+ * 只翻倍紧挨竖线的最后一个会留下落单的 `|`，表格照样被拆列。
+ * 不含竖线的反斜杠一律不动 —— 行内代码里的 Windows 路径（`C:\Users\...`）要原样显示。
+ */
+export function escapeCell(value) {
+  return String(value ?? '')
+    .replace(/\\+(?=\|)/g, (run) => '\\'.repeat(run.length * 2))
+    .replace(/\|/g, '\\|')
+    .replace(/\r\n|\r|\n/g, ' ');
+}
+
 /** 表格块：表头 + 数据行。列数不齐时补空列，不截断。 */
 function renderTable(block) {
-  const headers = (block.headers || []).map((cell) => String(cell ?? ''));
+  const headers = (block.headers || []).map((cell) => escapeCell(cell));
   const rows = (block.rows || []).map((row) => {
-    const cells = (row || []).map((cell) => String(cell ?? ''));
+    const cells = (row || []).map((cell) => escapeCell(cell));
     while (cells.length < headers.length) cells.push('');
     return cells.slice(0, Math.max(headers.length, 1));
   });
@@ -179,7 +195,7 @@ export function renderNotes(content, meta = {}) {
     lines.push('| 术语 | 说明 |');
     lines.push('|---|---|');
     for (const item of glossary) {
-      lines.push(`| ${item.term || ''} | ${item.definition || ''} |`);
+      lines.push(`| ${escapeCell(item.term)} | ${escapeCell(item.definition)} |`);
     }
     lines.push('');
   }

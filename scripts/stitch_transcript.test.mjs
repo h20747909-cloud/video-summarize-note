@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
-  assembleParagraphs, applyEmphasis, dedupeSegments, liftQuotes, mergeSections,
-  renderTranscript, sameTopic
+  assembleParagraphs, applyEmphasis, closeSectionGaps, coverageIssues, dedupeSegments,
+  fallbackSection, liftQuotes, mergeSections, renderTranscript, sameTopic, segmentsInSection
 } from './stitch_transcript.mjs';
+
+const stitchScript = fileURLToPath(new URL('./stitch_transcript.mjs', import.meta.url));
 
 test('重叠区的重复分段被丢弃', () => {
   const parts = [
@@ -221,4 +228,129 @@ test('文字稿渲染：说话人变化时标一次', () => {
   assert.match(md, /\*\*S1\*\*： 甲说的话。/);
   assert.ok(!md.includes('还是甲。**'), '同一说话人不重复标注');
   assert.match(md, /\*\*S2\*\*： 乙说的话。/);
+});
+
+test('小节之间有空档：空档并进前一小节', () => {
+  const sections = [{ title: '甲', start: 0, end: 30 }, { title: '乙', start: 200, end: 260 }];
+  closeSectionGaps(sections);
+  assert.equal(sections[0].end, 200);
+  assert.equal(sections[1].end, 260);
+});
+
+test('已经相接的小节不被改动', () => {
+  const sections = [{ title: '甲', start: 0, end: 100 }, { title: '乙', start: 100, end: 200 }];
+  closeSectionGaps(sections);
+  assert.equal(sections[0].end, 100);
+  assert.equal(sections[1].start, 100);
+});
+
+test('最后一个小节兜住结尾', () => {
+  const segments = [{ start: 0, end: 5, text: 'a' }, { start: 250, end: 260, text: 'b' }];
+  const sections = [{ start: 0, end: 30 }, { start: 200, end: 240 }];
+  assert.equal(segmentsInSection(segments, sections, 0).length, 1);
+  assert.equal(segmentsInSection(segments, sections, 1).length, 1);
+});
+
+test('兜底小节覆盖全篇；没有分段时不给', () => {
+  const fb = fallbackSection([{ start: 3, end: 9, text: 'x' }], ['part-01']);
+  assert.equal(fb.title, '全文');
+  assert.equal(fb.start, 3);
+  assert.equal(fb.end, 9);
+  assert.deepEqual(fb.part_ids, ['part-01']);
+  assert.equal(fallbackSection([], []), null);
+});
+
+test('覆盖率门禁：有空档时报出漏掉的分段，补齐后归零', () => {
+  const segments = [0, 10, 20, 150, 160, 170].map((t, i) => ({ index: i, start: t, end: t + 8, text: `第${i}句` }));
+  const sections = [{ start: 0, end: 30 }, { start: 200, end: 260 }];
+  assert.equal(coverageIssues(segments, sections).length, 3);
+  closeSectionGaps(sections);
+  assert.equal(coverageIssues(segments, sections).length, 0);
+});
+
+test('覆盖率门禁：落进两个小节的分段也算不合规', () => {
+  const segments = [{ index: 0, start: 10, end: 20, text: 'x' }];
+  const sections = [{ start: 0, end: 30 }, { start: 5, end: 40 }];
+  assert.equal(coverageIssues(segments, sections).length, 1);
+});
+
+async function runStitchCli({ segments, sections }) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'v2n-stitch-'));
+  await writeFile(path.join(dir, 'part-01.transcript.json'), `${JSON.stringify({ part_id: 'part-01', segments }, null, 2)}\n`, 'utf8');
+  await writeFile(path.join(dir, 'part-01.summary.json'), `${JSON.stringify({
+    part_id: 'part-01', status: 'ok', correction_mode: 'asr_only', sections
+  }, null, 2)}\n`, 'utf8');
+  await writeFile(path.join(dir, 'cut_manifest.json'), `${JSON.stringify({
+    media: 'demo.mp4', parts: [{ part_id: 'part-01', start: 0, end: 300 }]
+  }, null, 2)}\n`, 'utf8');
+  const outJson = path.join(dir, 'transcript.json');
+  const outMd = path.join(dir, 'transcript.md');
+  const run = spawnSync(process.execPath, [
+    stitchScript,
+    '--dir', dir,
+    '--manifest', path.join(dir, 'cut_manifest.json'),
+    '--out', outJson,
+    '--md', outMd
+  ], { encoding: 'utf8' });
+  return { dir, outJson, outMd, status: run.status, stderr: String(run.stderr || '') };
+}
+
+test('实跑 CLI：小节有空档时每个分段在文字稿里恰好出现一次', async () => {
+  const segments = [0, 10, 20, 150, 160, 170].map((t, i) => ({
+    index: i, start: t, end: t + 8, speaker: null, text: `第${i}句内容。`, source: 'asr', note: ''
+  }));
+  const sections = [{ title: '甲', start: 0, end: 30 }, { title: '乙', start: 200, end: 260 }];
+  const { dir, outJson, outMd, status, stderr } = await runStitchCli({ segments, sections });
+  try {
+    assert.equal(status, 0, stderr);
+    const md = await readFile(outMd, 'utf8');
+    for (let i = 0; i < segments.length; i += 1) {
+      const marker = `第${i}句内容。`;
+      const hits = md.split(marker).length - 1;
+      assert.equal(hits, 1, `${marker} 应恰好出现一次，实际 ${hits} 次`);
+    }
+    const json = JSON.parse(await readFile(outJson, 'utf8'));
+    assert.equal(json.segments.length, 6);
+    assert.equal(json.coverage.issues, 0);
+    // transcript.json 保留子 agent 声明的小节范围，不被渲染副本改写（compose_sections 靠它搭骨架）
+    assert.equal(json.sections[0].end, 30);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('实跑 CLI：子 agent 没给任何小节时兜底成全文，不丢内容', async () => {
+  const segments = [0, 10].map((t, i) => ({
+    index: i, start: t, end: t + 8, speaker: null, text: `第${i}句内容。`, source: 'asr', note: ''
+  }));
+  const { dir, outMd, status, stderr } = await runStitchCli({ segments, sections: [] });
+  try {
+    assert.equal(status, 0, stderr);
+    const md = await readFile(outMd, 'utf8');
+    assert.match(md, /## 全文/);
+    assert.equal(md.split('第0句内容。').length - 1, 1);
+    assert.equal(md.split('第1句内容。').length - 1, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('实跑 CLI：分段落不进任何小节时非零退出，且不写残缺文字稿', async () => {
+  const segments = [
+    { index: 0, start: 0, end: 8, text: '正常一句。', source: 'asr' },
+    { index: 1, end: 20, text: '缺 start 的畸形分段。', source: 'asr' }
+  ];
+  const sections = [{ title: '甲', start: 0, end: 30 }];
+  const { dir, outJson, outMd, status, stderr } = await runStitchCli({ segments, sections });
+  try {
+    assert.notEqual(status, 0, '覆盖率不达标必须失败');
+    assert.match(stderr, /覆盖率校验失败/);
+    await assert.rejects(() => readFile(outMd, 'utf8'), '残缺文字稿不应写出');
+    // 机器可读的完整数据仍然落盘，方便排查
+    const json = JSON.parse(await readFile(outJson, 'utf8'));
+    assert.equal(json.segments.length, 2);
+    assert.equal(json.coverage.issues, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

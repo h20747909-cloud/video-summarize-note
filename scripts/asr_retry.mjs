@@ -27,6 +27,16 @@ import { readFile, unlink } from 'node:fs/promises';
 import {
   parseArgs, requireArg, readJson, writeJson, round3, loadConfig, skillRootFrom, sameFile
 } from './lib.mjs';
+import { sidecarPaths, buildSlim, buildMetrics } from './asr_transcribe.mjs';
+
+/**
+ * 重转窗口的临时输出路径。
+ * 必须以 `.asr.json` 结尾：asr_transcribe 会按这个后缀推导 slim / metrics 旁挂，
+ * 结尾不对时旁挂会写回临时文件本身，把重转结果覆盖成指标 JSON。
+ */
+export function retryTmpPath(asrPath, index) {
+  return `${asrPath.replace(/\.asr\.json$/, '')}.retry-${index}.asr.json`;
+}
 
 /** 把重叠/相邻的低置信片段合并成重转窗口。 */
 export function mergeWindows(flagged, offset, padding = 1) {
@@ -100,21 +110,28 @@ export function overlayText(originalSegments, retriedText, windowStart, windowEn
   return inWindow.length;
 }
 
-async function main() {
-  const args = parseArgs();
-  const skillRoot = skillRootFrom(import.meta.url);
-  const config = await loadConfig(skillRoot);
+/**
+ * 重转主流程。
+ * `transcriber` 是内部依赖（默认用 skill 自带的 asr_transcribe.mjs）：测试传一个假转写器进来，
+ * 就能实跑整条写盘链路而不必下载模型。正式 CLI 不暴露这个入口。
+ */
+export async function runRetry({
+  skillRoot,
+  config = {},
+  audio,
+  offset = 0,
+  asrPath,
+  lowconfPath,
+  out = null,
+  glossaryPath = null,
+  transcriber = null
+}) {
   const retryCfg = (config.whisper || {}).retry || {};
   const maxRatio = Number(retryCfg.max_ratio ?? 0.5);
 
-  const audio = path.resolve(requireArg(args, 'audio'));
-  const offset = Number(args.offset || 0);
-  const asrPath = path.resolve(requireArg(args, 'asr'));
-  const lowconfPath = path.resolve(requireArg(args, 'lowconf'));
-  const out = path.resolve(requireArg(args, 'out') || asrPath);
-  const glossaryPath = args.glossary && args.glossary !== true
-    ? path.resolve(String(args.glossary))
-    : path.join(skillRoot, 'references', 'glossary.md');
+  const outPath = out || asrPath;
+  const glossary = glossaryPath || path.join(skillRoot, 'references', 'glossary.md');
+  const transcriberPath = transcriber || path.join(skillRoot, 'scripts', 'asr_transcribe.mjs');
 
   const asr = await readJson(asrPath);
   const lowconf = await readJson(lowconfPath);
@@ -140,14 +157,20 @@ async function main() {
   if (!summary.skipped_reason) {
     let prompt = '';
     try {
-      prompt = glossaryPrompt(await readFile(glossaryPath, 'utf8'));
+      prompt = glossaryPrompt(await readFile(glossary, 'utf8'));
     } catch { /* 术语表读不到就用空提示 */ }
 
     const windows = mergeWindows(lowconf.flagged, offset);
     for (const [index, window] of windows.entries()) {
-      const tmpOut = `${asrPath}.retry-${index}.json`;
+      const tmpOut = retryTmpPath(asrPath, index);
+      const tmpSide = sidecarPaths(tmpOut);
+      const cleanup = async () => {
+        for (const file of [tmpOut, tmpSide.slim, tmpSide.metrics]) {
+          await unlink(file).catch(() => {});
+        }
+      };
       const argsList = [
-        path.join(skillRoot, 'scripts', 'asr_transcribe.mjs'),
+        transcriberPath,
         '--audio', audio,
         '--offset', String(offset),
         '--clip-start', String(round3(window.start)),
@@ -161,6 +184,7 @@ async function main() {
       const { spawnSync } = await import('node:child_process');
       const run = spawnSync(process.execPath, argsList, { encoding: 'utf8' });
       if (run.status !== 0) {
+        await cleanup();
         summary.windows.push({ start: round3(window.start), end: round3(window.end), ok: false, error: String(run.stderr || '').slice(0, 200) });
         continue;
       }
@@ -168,12 +192,23 @@ async function main() {
       try {
         retried = await readJson(tmpOut);
       } catch {
+        await cleanup();
         summary.windows.push({ start: round3(window.start), end: round3(window.end), ok: false, error: 'retry output unreadable' });
         continue;
       }
-      await unlink(tmpOut).catch(() => {});
+      await cleanup();
 
       const retriedText = (retried.segments || []).map((seg) => seg.text).join(' ').trim();
+      // 重转没给出文本就跳过这个窗口、保留原文 —— 覆盖空文本会把已经转写出来的内容抹掉
+      if (!retriedText) {
+        summary.windows.push({
+          start: round3(window.start),
+          end: round3(window.end),
+          ok: false,
+          error: '重转结果为空，已保留原文'
+        });
+        continue;
+      }
       const touched = overlayText(asr.segments || [], retriedText, window.start + offset, window.end + offset);
       summary.windows.push({
         start: round3(window.start),
@@ -188,12 +223,36 @@ async function main() {
   }
 
   asr.retry = summary;
-  await writeJson(out, asr);
+  await writeJson(outPath, asr);
+
+  // 重转改了 asr.json，模型视图必须跟着刷新 —— 子 agent 只读 slim（reconcile.md 明令），
+  // 不刷新的话重转结果对模型纠错等于没发生。
+  const side = sidecarPaths(outPath);
+  await writeJson(side.slim, buildSlim(asr));
+  await writeJson(side.metrics, buildMetrics(asr, outPath));
+
   process.stdout.write(
     `[ASR_RETRY] flagged=${summary.flagged_count}/${summary.segment_count} ` +
     `windows=${summary.windows.length} retried=${summary.retried_segments} ` +
-    `skipped=${summary.skipped_reason || 'no'} -> ${out}\n`
+    `skipped=${summary.skipped_reason || 'no'} views=refreshed -> ${outPath}\n`
   );
+  return summary;
+}
+
+async function main() {
+  const args = parseArgs();
+  const skillRoot = skillRootFrom(import.meta.url);
+  const config = await loadConfig(skillRoot);
+  await runRetry({
+    skillRoot,
+    config,
+    audio: path.resolve(requireArg(args, 'audio')),
+    offset: Number(args.offset || 0),
+    asrPath: path.resolve(requireArg(args, 'asr')),
+    lowconfPath: path.resolve(requireArg(args, 'lowconf')),
+    out: path.resolve(requireArg(args, 'out')),
+    glossaryPath: args.glossary && args.glossary !== true ? path.resolve(String(args.glossary)) : null
+  });
 }
 
 if (sameFile(fileURLToPath(import.meta.url), process.argv[1])) {

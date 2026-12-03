@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { renderNotes } from './render_output.mjs';
+import { renderNotes, escapeCell } from './render_output.mjs';
 
 const content = {
   title: '奴工理论',
@@ -139,4 +139,71 @@ test('表格列数不齐时补空列，不截断内容', () => {
     appendices: []
   }, {});
   assert.match(md, /\| x \|  \|/);
+});
+
+test('escapeCell：竖线转义、竖线前的整段反斜杠翻倍、换行压平', () => {
+  assert.equal(escapeCell('A|B'), 'A\\|B');
+  // 一个反斜杠 + 竖线 -> 两个反斜杠 + 转义竖线
+  assert.equal(escapeCell('A\\|B'), `A${'\\'.repeat(2)}\\|B`);
+  // 两个反斜杠 + 竖线 -> 四个反斜杠 + 转义竖线（整段翻倍，只翻最后一个会让竖线变成分隔符）
+  assert.equal(escapeCell(`A${'\\'.repeat(2)}|B`), `A${'\\'.repeat(4)}\\|B`);
+  assert.equal(escapeCell('第一行\n第二行'), '第一行 第二行');
+  assert.equal(escapeCell(null), '');
+});
+
+test('escapeCell：不含竖线的反斜杠原样保留（行内代码里的 Windows 路径不能翻倍）', () => {
+  assert.equal(escapeCell('`C:\\Users\\周子聪\\a.txt`'), '`C:\\Users\\周子聪\\a.txt`');
+  assert.equal(escapeCell('C:\\Users'), 'C:\\Users');
+});
+
+test('表格行保持 2 列：单元格里的竖线、反斜杠、换行都不会把表格打散', () => {
+  const md = renderNotes({
+    ...content,
+    chapters: [{
+      id: 'ch-01',
+      title: '一章',
+      sections: [{
+        id: 'sec-01',
+        title: '小节',
+        start: 0,
+        end: 10,
+        blocks: [{
+          type: 'table',
+          headers: ['项', '说明'],
+          rows: [
+            ['A|B', '裸竖线'],
+            ['A\\|B', '一个反斜杠'],
+            [`A${'\\'.repeat(2)}|B`, '两个反斜杠'],
+            ['`a|b`', '代码里的裸竖线'],
+            ['`C:\\dir\\|x`', '代码里反斜杠加竖线'],
+            ['第一行\n第二行', '换行']
+          ],
+          t: 1
+        }]
+      }]
+    }],
+    appendices: [],
+    glossary: []
+  }, {});
+  const rows = md.split('\n').filter((line) => line.startsWith('| ') && !line.includes('---'));
+  assert.equal(rows.length, 7, '表头 + 6 个数据行');
+  for (const row of rows) {
+    // 去掉被转义的竖线后，剩下的竖线只应是列分隔符
+    const separators = row.replace(/\\\|/g, '').split('|').length - 2;
+    assert.equal(separators, 2, `应保持 2 列：${row}`);
+  }
+  // 纯文本单元格的转义形式：竖线前反斜杠数量翻倍，竖线本身加一个反斜杠
+  assert.ok(md.includes('| A\\|B |'), '裸竖线');
+  assert.ok(md.includes(`| A${'\\'.repeat(3)}|B |`), '一个反斜杠应变成两个 + 转义竖线');
+  assert.ok(md.includes(`| A${'\\'.repeat(5)}|B |`), '两个反斜杠应变成四个 + 转义竖线');
+  assert.ok(md.includes('第一行 第二行'), '换行应压成空格');
+  // 已知局限：行内代码里紧挨竖线的反斜杠会多出一个（GFM 在代码里也按转义处理 \|）
+});
+
+test('术语表单元格同样转义', () => {
+  const md = renderNotes({
+    ...content,
+    glossary: [{ term: 'A|B', definition: 'x|y' }]
+  }, {});
+  assert.ok(md.includes('| A\\|B | x\\|y |'));
 });

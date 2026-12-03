@@ -4,7 +4,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acquireLock, DEFAULT_WHISPER_CONFIG } from './asr_transcribe.mjs';
+import { acquireLock, DEFAULT_WHISPER_CONFIG, sidecarPaths, buildSlim, buildMetrics } from './asr_transcribe.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -56,4 +56,42 @@ test('配置里没有云端 ASR 端点与密钥', async () => {
   assert.ok(!/api\.minimax/i.test(raw));
   assert.ok(!/MINIMAX_API_KEY/.test(raw));
   assert.ok(!/speech_to_text/.test(raw));
+});
+
+test('旁挂路径：标准 .asr.json 推导成 .asr.slim.json / .asr.metrics.json', () => {
+  const side = sidecarPaths('/w/part-01.asr.json');
+  assert.equal(side.slim, '/w/part-01.asr.slim.json');
+  assert.equal(side.metrics, '/w/part-01.asr.metrics.json');
+});
+
+test('旁挂路径：非标准输出名绝不覆盖 out 本身', () => {
+  for (const out of ['/w/part-01.asr.json.retry-0.json', '/w/part-01.retry-0.asr.json', '/w/tmp.json', '/w/a.b.json']) {
+    const side = sidecarPaths(out);
+    assert.notEqual(side.slim, out, `slim 不应写回 ${out}`);
+    assert.notEqual(side.metrics, out, `metrics 不应写回 ${out}`);
+  }
+  assert.equal(sidecarPaths('/w/part-01.asr.json.retry-0.json').slim, '/w/part-01.asr.json.retry-0.slim.json');
+  assert.equal(sidecarPaths('/w/part-01.retry-0.asr.json').metrics, '/w/part-01.retry-0.asr.metrics.json');
+});
+
+test('buildSlim 只留四个字段，buildMetrics 只留置信度', () => {
+  const payload = {
+    engine: 'faster-whisper',
+    offset: 0,
+    duration: 10,
+    language: 'zh',
+    segments: [{
+      index: 0, start: 0, end: 4, text: '文本', speaker: null, source: 'asr',
+      avg_logprob: -1.2, no_speech_prob: 0.1, compression_ratio: 1.1, temperature: 0
+    }]
+  };
+  const slim = buildSlim(payload);
+  assert.deepEqual(Object.keys(slim.segments[0]), ['index', 'start', 'end', 'text']);
+  assert.equal(slim.segments[0].text, '文本');
+  assert.equal(slim.language, 'zh');
+
+  const metrics = buildMetrics(payload, '/w/part-01.asr.json');
+  assert.equal(metrics.part, 'part-01.asr.json');
+  assert.equal(metrics.segments[0].avg_logprob, -1.2);
+  assert.ok(!('text' in metrics.segments[0]), '指标旁挂不应带正文');
 });

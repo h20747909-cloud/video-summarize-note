@@ -61,6 +61,70 @@ export function dedupeSegments(parts) {
   return { segments: kept, boundaries };
 }
 
+/**
+ * 某个小节该渲染哪些分段。
+ * 区间是左闭右开；最后一个小节兜住结尾（子 agent 给的 end 可能比最后一段的 end 早）。
+ */
+export function segmentsInSection(segments, sections, index) {
+  const section = sections[index];
+  if (!section) return [];
+  const isLast = index === sections.length - 1;
+  return segments.filter((seg) => {
+    const start = Number(seg.start);
+    return start >= section.start && (start < section.end || isLast);
+  });
+}
+
+/**
+ * 把小节之间的空档并进前一小节。
+ * 不这么做，落在空档里的分段会被区间筛选直接丢掉 —— 文字稿里少掉一段内容，
+ * 而 transcript.json 里还在，两边对不上。
+ */
+export function closeSectionGaps(sections) {
+  for (let i = 0; i + 1 < sections.length; i += 1) {
+    if (sections[i].end < sections[i + 1].start) {
+      sections[i].end = round3(sections[i + 1].start);
+    }
+  }
+  return sections;
+}
+
+/** 子 agent 一个可用小节都没给时，兜一个覆盖全篇的小节 —— 否则文字稿只剩标题。 */
+export function fallbackSection(segments, partIds = []) {
+  if (!segments.length) return null;
+  return {
+    id: 'sec-01',
+    index: 0,
+    title: '全文',
+    start: round3(Number(segments[0].start)),
+    end: round3(Number(segments[segments.length - 1].end)),
+    part_ids: [...new Set(partIds)],
+    paragraphs: [],
+    keypoints: [],
+    quotes: [],
+    tables: [],
+    emphasis: [],
+    gaps: [],
+    images: []
+  };
+}
+
+/**
+ * 覆盖率门禁：去重后的每个分段必须**恰好**落在一个小节里。
+ * 落不到 = 文字稿会缺内容；落进两个小节 = 内容重复。返回不合规的分段。
+ */
+export function coverageIssues(segments, sections) {
+  const counts = new Map();
+  sections.forEach((_, index) => {
+    for (const seg of segmentsInSection(segments, sections, index)) {
+      counts.set(seg, (counts.get(seg) || 0) + 1);
+    }
+  });
+  return segments
+    .map((seg) => ({ segment: seg, assigned: counts.get(seg) || 0 }))
+    .filter((entry) => entry.assigned !== 1);
+}
+
 /** 两个小节标题是否指同一话题（去标点后比较）。 */
 export function sameTopic(a, b) {
   const left = normalizeText(a);
@@ -380,33 +444,39 @@ async function main() {
     if (segments[0].start < first.start) first.start = round3(segments[0].start);
     if (segments[segments.length - 1].end > last.end) last.end = round3(segments[segments.length - 1].end);
   }
+  // 渲染用的小节是**另一份副本**：补兜底小节、把空档并进前一小节。
+  // 不动写进 transcript.json 的 sections —— compose_sections.mjs 读它来搭笔记骨架，
+  // 还靠「sections 为空」判断要不要退回静音候选切点（suggest_sections）。
+  // 往里塞一个合成小节会让总结稿分章退化成单章。
+  const renderSections = sections.map((section) => ({ ...section }));
+  if (!renderSections.length && segments.length) {
+    renderSections.push(fallbackSection(segments, parts.map((part) => part.part_id)));
+  }
+  closeSectionGaps(renderSections);
 
   // 引用与加粗按**时间戳**归到所在小节 —— 声明它的那一段不一定就是它落在的那一段
-  const allQuotes = sections.flatMap((section) => section.quotes);
-  const allEmphasis = sections.flatMap((section) => section.emphasis);
+  const allQuotes = renderSections.flatMap((section) => section.quotes);
+  const allEmphasis = renderSections.flatMap((section) => section.emphasis);
   const sectionOf = (t) => {
     if (t === undefined || t === null) return null;
     const time = Number(t);
-    return sections.find((section) => time >= section.start && time < section.end)
-      || sections[sections.length - 1]
+    return renderSections.find((section) => time >= section.start && time < section.end)
+      || renderSections[renderSections.length - 1]
       || null;
   };
-  const quotesBySection = sections.map(() => []);
+  const quotesBySection = renderSections.map(() => []);
   for (const quote of allQuotes) {
     const owner = sectionOf(quote.t);
-    if (owner) quotesBySection[sections.indexOf(owner)].push(quote);
+    if (owner) quotesBySection[renderSections.indexOf(owner)].push(quote);
   }
-  const emphasisBySection = sections.map(() => []);
+  const emphasisBySection = renderSections.map(() => []);
   for (const item of allEmphasis) {
     const owner = sectionOf(item.t);
-    if (owner) emphasisBySection[sections.indexOf(owner)].push(item);
+    if (owner) emphasisBySection[renderSections.indexOf(owner)].push(item);
   }
 
-  const itemsBySection = sections.map((section, sectionIndex) => {
-    const inSection = segments.filter((seg) => {
-      const start = Number(seg.start);
-      return start >= section.start && (start < section.end || section === sections[sections.length - 1]);
-    });
+  const itemsBySection = renderSections.map((_, sectionIndex) => {
+    const inSection = segmentsInSection(segments, renderSections, sectionIndex);
     const paragraphs = assembleParagraphs(inSection, {
       max_chars: narrative.paragraph_max_chars,
       min_chars: narrative.paragraph_min_chars,
@@ -415,16 +485,34 @@ async function main() {
     return liftQuotes(paragraphs, quotesBySection[sectionIndex]);
   });
 
+  const issues = coverageIssues(segments, renderSections);
+
   const meta = {
     source: manifest.media,
     duration: manifest.parts.length ? manifest.parts[manifest.parts.length - 1].end : 0,
     part_count: parts.length,
     overlap_seconds: (config.segmentation && config.segmentation.overlap_seconds) || 0,
     degraded_parts: parts.filter((p) => p.degraded).map((p) => p.part_id),
-    correction_modes: parts.map((p) => ({ part_id: p.part_id, mode: p.correction_mode }))
+    correction_modes: parts.map((p) => ({ part_id: p.part_id, mode: p.correction_mode })),
+    coverage: { segments: segments.length, issues: issues.length }
   };
 
+  // transcript.json 是机器可读的完整数据（分段一条不少），先落盘方便排查
   await writeJson(outJson, { ...meta, sections, segments, boundaries });
+
+  // 门禁：分段必须恰好落在一个小节里。落不到会缺内容，落进两个小节会重复 ——
+  // 这种残缺稿不写出去，直接失败，让调用方去修子 agent 的 sections[] 时间范围。
+  if (issues.length) {
+    const sample = issues.slice(0, 3)
+      .map((item) => `#${item.segment.index ?? '?'}@${item.segment.start}s×${item.assigned}`)
+      .join(', ');
+    process.stderr.write(
+      `[STITCH] 覆盖率校验失败：${issues.length}/${segments.length} 个分段没有恰好落在一个小节里（${sample}）。\n` +
+      '文字稿未写出。检查各段 summary.json 的 sections[] 时间范围是否覆盖全段。\n'
+    );
+    process.exitCode = 1;
+    return;
+  }
 
   let title = meta.source || '逐字稿';
   if (args['media-info'] && args['media-info'] !== true) {
@@ -436,14 +524,15 @@ async function main() {
   }
   await writeText(outMd, renderTranscript({
     title,
-    sections,
+    sections: renderSections,
     itemsBySection,
     meta,
     options: { ...narrative, emphasisBySection }
   }));
   process.stdout.write(
-    `[STITCH] segments=${segments.length} parts=${parts.length} sections=${sections.length} ` +
-    `boundaries=${boundaries.length} degraded=${meta.degraded_parts.join(',') || 'none'} -> ${outMd}\n`
+    `[STITCH] segments=${segments.length} parts=${parts.length} sections=${renderSections.length} ` +
+    `boundaries=${boundaries.length} degraded=${meta.degraded_parts.join(',') || 'none'} ` +
+    `coverage=ok -> ${outMd}\n`
   );
 }
 

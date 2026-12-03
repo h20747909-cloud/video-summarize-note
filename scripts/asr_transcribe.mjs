@@ -122,6 +122,56 @@ export async function transcribe({
   return res;
 }
 
+/**
+ * slim / metrics 旁挂文件的路径。
+ * out 不以 `.asr.json` 结尾时按 `<base>.slim.json` 推导 —— 绝不能把旁挂内容写回 out 本身：
+ * asr_retry 用的临时输出是 `<...>.retry-N.json`，旧的 replace 推导在那里会原样返回 out，
+ * 于是 slim 与 metrics 依次覆盖掉重转结果，调用方读到的只剩指标、没有 text。
+ */
+export function sidecarPaths(out) {
+  if (/\.asr\.json$/.test(out)) {
+    return {
+      slim: out.replace(/\.asr\.json$/, '.asr.slim.json'),
+      metrics: out.replace(/\.asr\.json$/, '.asr.metrics.json')
+    };
+  }
+  const base = out.replace(/\.json$/, '');
+  return { slim: `${base}.slim.json`, metrics: `${base}.metrics.json` };
+}
+
+/** 模型视图：每段只留 index / start / end / text。 */
+export function buildSlim(payload) {
+  return {
+    source: 'asr',
+    engine: payload.engine,
+    offset: payload.offset,
+    duration: payload.duration,
+    language: payload.language,
+    segments: (payload.segments || []).map((seg) => ({
+      index: seg.index,
+      start: seg.start,
+      end: seg.end,
+      text: seg.text
+    }))
+  };
+}
+
+/** 置信度指标旁挂：只给 flag_low_confidence.mjs 读。 */
+export function buildMetrics(payload, out) {
+  return {
+    part: path.basename(out),
+    segments: (payload.segments || []).map((seg) => ({
+      index: seg.index,
+      start: seg.start,
+      end: seg.end,
+      avg_logprob: seg.avg_logprob ?? null,
+      no_speech_prob: seg.no_speech_prob ?? null,
+      compression_ratio: seg.compression_ratio ?? null,
+      temperature: seg.temperature ?? null
+    }))
+  };
+}
+
 async function main() {
   const args = parseArgs();
   const audioPath = path.resolve(requireArg(args, 'audio'));
@@ -172,33 +222,9 @@ async function main() {
     // 置信度字段（avg_logprob / no_speech_prob / compression_ratio / temperature）对模型没用，
     // 却是纯噪声 —— 每个分段多 6 个字段，一段 400 个分段就是上万 token。
     // 指标单独落到旁挂文件，只给 flag_low_confidence.mjs 读。
-    const slim = {
-      source: 'asr',
-      engine: payload.engine,
-      offset: payload.offset,
-      duration: payload.duration,
-      language: payload.language,
-      segments: (payload.segments || []).map((seg) => ({
-        index: seg.index,
-        start: seg.start,
-        end: seg.end,
-        text: seg.text
-      }))
-    };
-    const metrics = {
-      part: path.basename(out),
-      segments: (payload.segments || []).map((seg) => ({
-        index: seg.index,
-        start: seg.start,
-        end: seg.end,
-        avg_logprob: seg.avg_logprob ?? null,
-        no_speech_prob: seg.no_speech_prob ?? null,
-        compression_ratio: seg.compression_ratio ?? null,
-        temperature: seg.temperature ?? null
-      }))
-    };
-    await writeFile(out.replace(/\.asr\.json$/, '.asr.slim.json'), `${JSON.stringify(slim, null, 2)}\n`, 'utf8');
-    await writeFile(out.replace(/\.asr\.json$/, '.asr.metrics.json'), `${JSON.stringify(metrics, null, 2)}\n`, 'utf8');
+    const side = sidecarPaths(out);
+    await writeFile(side.slim, `${JSON.stringify(buildSlim(payload), null, 2)}\n`, 'utf8');
+    await writeFile(side.metrics, `${JSON.stringify(buildMetrics(payload, out), null, 2)}\n`, 'utf8');
 
     const words = (payload.segments || []).reduce((sum, s) => sum + String(s.text || '').length, 0);
     process.stdout.write(
