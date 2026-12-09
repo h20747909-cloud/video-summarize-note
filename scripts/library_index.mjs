@@ -101,6 +101,8 @@ export async function collectEntries(root) {
         source: meta.source || front.source || '',
         duration: meta.duration || front.duration || '',
         generated_at: meta.generated_at || front.generated_at || '',
+        // 发布到飞书后由 lark-note-publish skill 回写；没有就是纯本地条目。
+        feishu_url: meta.feishu_url || front.feishu_url || '',
         dir: item,
         rel_path: path.join(category, item).split(path.sep).join('/')
       });
@@ -114,7 +116,8 @@ function renderEntryLine(entry) {
   if (entry.duration) bits.push(`⏱ ${formatDuration(entry.duration)}`);
   if (entry.tags.length) bits.push(entry.tags.map((t) => `#${t}`).join(' '));
   const source = entry.source ? ` · [来源](${entry.source})` : '';
-  return `- [${entry.title}](${entry.rel_path}/notes.md)${bits.length ? ` — ${bits.join(' · ')}` : ''}${source}`;
+  const feishu = entry.feishu_url ? ` · [飞书](${entry.feishu_url})` : '';
+  return `- [${entry.title}](${entry.rel_path}/notes.md)${bits.length ? ` — ${bits.join(' · ')}` : ''}${source}${feishu}`;
 }
 
 export function renderIndex({ categories, entries, generatedAt }) {

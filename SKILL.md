@@ -23,6 +23,7 @@ description: 把视频变成知识库里的一条条目：产出结构化笔记�
 ## Principles
 
 - **全流程本地跑，不访问任何云端 API。** 语音转写走本地 faster-whisper（`scripts/whisper_local.py`），不需要 API Key、端点或配额。
+- **发布到飞书是唯一的例外，且必须由使用者明确要求才走。** Step 8 是可选步骤，走的是配套 skill `lark-note-publish`（不在本 skill 目录内）。它需要飞书应用的 scope 权限，本机当前**未开通** —— 缺权限时报 `[SCOPE_MISSING]` 并把申请链接给使用者，不要重试到成功为止。
 - **目标运行环境是 1 核 / 3GB 内存的小服务器。** 默认值都按这个配置来：转写模型 `small`、候选帧缩到 320 宽、场景检测只解关键帧、抽帧上限 36 张。转写、抽帧、OCR 三件重活**共用一把 CPU 锁串行**（`scripts/resource_lock.mjs`）—— 并行会把 3GB 内存撑爆。
 - **首次使用先自检，并且要问使用者用哪个模型。** 跑 `scripts/self_check.mjs`：它探测机器资源并给出模型建议，但**不替使用者拍板** —— 必须用 `ask_user` 让使用者选，然后 `--model <名字>` 写回配置。
 - **渐进式披露是硬约束，不是建议。** 本 skill 分四层，主 agent 每一层只加载自己该读的。
@@ -47,6 +48,7 @@ description: 把视频变成知识库里的一条条目：产出结构化笔记�
 | `dual_path_policy` | Sub-agent only | 双路比对流程与冲突字段；仅当有内嵌字幕轨时才读。 |
 | `glossary` | Sub-agent only | 专有名词与术语表。 |
 | `taxonomy` | Before tag_and_archive | 分类目录表与关键词规则。 |
+| `lark_note_publish` | On publish_to_feishu | 配套飞书 skill（`lark-note-publish`）里的命令与坑。**只在用户要求发布到飞书时才读。** |
 | `segment_worker_manual` | Sub-agent only | 子 agent 执行手册，位于 `sub-skills/segment-worker/SKILL.md`。 |
 
 ## External Inputs
@@ -72,6 +74,7 @@ description: 把视频变成知识库里的一条条目：产出结构化笔记�
 | 5 | `compose_notes` | `part_result[]` + `transcript` | `notes_content` |
 | 6 | `verify_and_export` | `notes_content` + `transcript` | `notes.md` + `transcript.md` + `verify.json` |
 | 7 | `tag_and_archive` | `notes.md` + `transcript.md` | `tag.json` + 归档目录 + 知识库索引 |
+| 8 | `publish_to_feishu`（可选） | `archived_to` | 飞书云文档 + 回写的 `feishu_url` |
 
 Step 3 对每一段并发派发一个子 agent；主 agent 只负责派发、等待、收集回执。
 **转写本身是串行的** —— 脚本用一把共享的 CPU 锁把 ASR、抽帧、OCR 排队，避免在小内存机器上互相踩。

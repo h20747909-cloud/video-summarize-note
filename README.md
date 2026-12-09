@@ -199,12 +199,26 @@ Step 7  tag_and_archive     分类打标签 → 归档进知识库
 - [完整说明与改进路线](docs/说明与改进.md) —— 架构、Token 账、效果指标、已知限制
 - [优化方案](docs/优化方案.md) —— 效果 + Token 双向优化的 14 项方案与执行结果
 
+## 发布到飞书
+
+配套 skill：[lark-note-publish](https://github.com/h20747909-cloud/lark-note-publish)
+
+把归档好的笔记发成飞书云文档，并把飞书链接回写进本地知识库（索引条目会多一个 `[飞书](...)` 链接）。
+
+```bash
+node scripts/publish.mjs --archive-dir "<归档目录>" --dry-run   # 先看计划
+node scripts/publish.mjs --archive-dir "<归档目录>"             # 真发布
+```
+
+主 skill 本身仍然全流程本地跑、不碰任何云端 API —— 只有你明确要求时才走这一步。
+
 ## Roadmap
 
 - [ ] 跨库全文检索（逐字稿 + 笔记内容）
 - [ ] 说话人分离（本地引擎目前恒为 `null`）
 - [ ] 增量处理：按内容指纹缓存，重跑只做变化的部分
-- [ ] 更多导出格式：Obsidian / 飞书文档 / HTML
+- [x] 导出格式：飞书文档（见上方 lark-note-publish）
+- [ ] 更多导出格式：Obsidian / HTML
 
 ## License
 

@@ -89,3 +89,29 @@ test('空目录不报错', async () => {
   assert.deepEqual(entries, []);
   assert.doesNotThrow(() => renderIndex({ categories, entries, generatedAt: 'x' }));
 });
+
+test('发布到飞书后索引带飞书链接', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'v2n-feishu-'));
+  const dir = path.join(root, '分类', '条目');
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'notes.md'), '---\ntitle: 条目\n---\n# 正文\n');
+  await writeFile(
+    path.join(dir, 'meta.json'),
+    JSON.stringify({
+      title: '条目',
+      feishu_url: 'https://example.feishu.cn/docx/doxcnFAKE',
+      feishu_doc_id: 'doxcnFAKE'
+    })
+  );
+  const { categories, entries } = await collectEntries(root);
+  assert.equal(entries[0].feishu_url, 'https://example.feishu.cn/docx/doxcnFAKE');
+  const index = renderIndex({ categories, entries, generatedAt: 'x' });
+  assert.match(index, /\[飞书\]\(https:\/\/example\.feishu\.cn\/docx\/doxcnFAKE\)/);
+});
+
+test('没发布过的条目不带飞书链接', async () => {
+  const root = await makeLibrary();
+  const { categories, entries } = await collectEntries(root);
+  const index = renderIndex({ categories, entries, generatedAt: 'x' });
+  assert.doesNotMatch(index, /\[飞书\]/);
+});
