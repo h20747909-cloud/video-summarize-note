@@ -15,14 +15,18 @@
  *   node find_tool.mjs yt-dlp --check  # 只校验，解析不到时退出码 1
  */
 import { accessSync, constants, readdirSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { sameFile } from './lib.mjs';
 
-const EXTRA_DIRS = [
+export const EXTRA_DIRS = [
   path.resolve(process.cwd(), '.local', 'bin'),
   '/workspace/.local/bin',
+  path.join(os.homedir(), '.local', 'bin'),
+  '/opt/homebrew/bin',
+  '/opt/homebrew/sbin',
   '/usr/local/bin',
   '/usr/bin'
 ];
@@ -82,8 +86,10 @@ function main() {
   const resolved = findTool(name);
   if (!resolved) {
     console.error(
-      `[TOOL_NOT_FOUND] ${name} 不在 PATH、/workspace/.local/bin、/usr/local/bin 中。\n` +
-      `下一步：安装到 /workspace/.local/bin（该目录沙箱重启后仍在），再重试。`
+      `[TOOL_NOT_FOUND] ${name} 不在 PATH、/workspace/.local/bin、/opt/homebrew/bin、/usr/local/bin 中。\n` +
+      (process.platform === 'darwin'
+        ? `下一步：macOS 请运行 brew install ${name} 后重试。`
+        : `下一步：安装到 /workspace/.local/bin（该目录沙箱重启后仍在），再重试。`)
     );
     process.exitCode = 1;
     return;

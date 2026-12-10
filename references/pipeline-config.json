@@ -142,5 +142,83 @@
     "max_age_days": 30,
     "require_tesseract": true,
     "require_ytdlp": false
+  },
+  "execution": {
+    "_comment": "编排执行器适配：auto 根据分段数与宿主是否支持 sub-agent 自动路由；也可显式指定 subagent / serial-batch / single-pass。",
+    "mode": "auto",
+    "supported_modes": [
+      "subagent",
+      "serial-batch",
+      "single-pass"
+    ],
+    "single_pass_max_segments": 1,
+    "max_parallel_subagents": 4
+  },
+  "active_profile": "local-full",
+  "profiles": {
+    "_comment": "算力与环境预设：local-lite（在线/内嵌字幕优先 + 可插拔外部 ASR 钩子，零本地重算力）、cloud-server（高配云主机或 SSH 远端全速执行）、local-full（默认 1 核/3GB 串行全套本地离线）。",
+    "local-lite": {
+      "description": "轻量端云混合：优先提取在线/内嵌 CC 字幕，无字幕时走外部 ASR 命令钩子或降级提示，零本地重算力消耗。",
+      "asr_strategy": "subtitle_first",
+      "external_asr_hook": null,
+      "extract_frames": false,
+      "ocr_frames": false,
+      "cpu_lock": false,
+      "remote_ssh": null
+    },
+    "cloud-server": {
+      "description": "云服务器/远端算力模式：支持云主机全速执行或通过 SSH 远端调度 faster-whisper + 抽帧 + OCR。",
+      "asr_strategy": "local_whisper",
+      "external_asr_hook": null,
+      "extract_frames": true,
+      "ocr_frames": true,
+      "cpu_lock": false,
+      "remote_ssh": {
+        "enabled": false,
+        "host": null,
+        "user": null,
+        "port": 22,
+        "skill_root": null,
+        "work_dir": null,
+        "identity_file": null
+      }
+    },
+    "local-full": {
+      "description": "本地全套离线模式：faster-whisper + 抽帧 + OCR 全链路本地执行，默认启用 CPU 锁串行保护小内存机器。",
+      "asr_strategy": "local_whisper",
+      "external_asr_hook": null,
+      "extract_frames": true,
+      "ocr_frames": true,
+      "cpu_lock": true,
+      "remote_ssh": null
+    },
+    "mac-silicon": {
+      "description": "Apple Silicon Mac（M1–M4）本地模式：优先尝试 mlx-whisper Metal 加速，未安装时自动回退 faster-whisper CPU int8，配合 /opt/homebrew/bin 工具链。",
+      "asr_strategy": "mac_mlx_or_whisper",
+      "external_asr_hook": null,
+      "extract_frames": true,
+      "ocr_frames": true,
+      "cpu_lock": false,
+      "remote_ssh": null
+    }
+  },
+  "delivery": {
+    "_comment": "多出口交付配置：支持 local-markdown（本地 Markdown + assets）、archive-library（分类知识库归档与索引）、summary-card（精简摘要卡片，适配 IM 机器人）、feishu-doc（飞书云文档，可选）。",
+    "default_targets": [
+      "local-markdown",
+      "archive-library"
+    ],
+    "supported_targets": [
+      "local-markdown",
+      "archive-library",
+      "summary-card",
+      "feishu-doc"
+    ],
+    "summary_card": {
+      "max_bullets": 8,
+      "include_timeline": false,
+      "include_claims": true,
+      "filename": "summary-card.md"
+    }
   }
 }

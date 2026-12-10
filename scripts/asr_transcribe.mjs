@@ -92,6 +92,7 @@ export async function transcribe({
   ];
   if (language) pyArgs.push('--language', String(language));
   if (cfg.vad_filter === false) pyArgs.push('--no-vad');
+  if (opts.preferMlx || process.env.V2N_PROFILE === 'mac-silicon') pyArgs.push('--prefer-mlx');
   if (initialPrompt) pyArgs.push('--initial-prompt', String(initialPrompt));
   if (modelDir) pyArgs.push('--model-dir', String(modelDir));
   // 二次重转用：温度回退 + 只转写音频内的指定区间

@@ -25,7 +25,7 @@
    - 脚本内部用 `find_tool.mjs` 解析 yt-dlp 路径（沙箱里 `/usr/local` 不持久，工具应装在 `/workspace/.local/bin`）。
    - 失败时按脚本打印的「下一步」处理，不要用其他方式硬凑，也不要编造替代链接。
    - B 站等站点若返回 412，检查 `download.user_agent` 是否被改成了浏览器 UA —— 工具型 UA 才能过。
-   - **B 站登录态**：CC 字幕轨和 1080P 都要 cookie。配置 `download.cookies_file`（cookies.txt 路径）或 `download.cookies_from_browser`（如 `chrome`），或临时用 `--cookies <路径>`。
+   - **B 站登录态**：CC 字幕轨和 1080P 都要 cookie。配置 `download.cookies_file`（cookies.txt 路径）或 `download.cookies_from_browser`（如 `chrome`），或临时用 `--cookies <路径>`（macOS 建议使用导出的 `cookies_file`，避免触发 Keychain 钥匙串弹窗）。
      没登录时 B 站只给到 720P、且**不返回字幕轨** —— 双路纠错会退化成单路，产物里 `correction_mode` 会标成 `asr_only`。
 2. `source` 是本地路径时，直接作为 `source_media`；文件不存在则报错停止。
 3. 执行 `node scripts/probe_media.mjs --input <source_media> --out <work_dir>/artifacts/media_info.json`。

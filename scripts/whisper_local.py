@@ -81,7 +81,10 @@ def load_model(model: str, device: str, compute_type: str, cpu_compute_type: str
     tried = []
     candidates = []
     if device in ("auto", "cuda"):
-        if device == "cuda" or _find_dll("cublas64_12.dll"):
+        if sys.platform == "darwin":
+            if device == "cuda":
+                tried.append("cuda: macOS 不支持 CUDA")
+        elif device == "cuda" or _find_dll("cublas64_12.dll"):
             candidates.append(("cuda", compute_type))
         else:
             tried.append(f"cuda/{compute_type}: skipped — cublas64_12.dll 不在 PATH 中")
@@ -114,6 +117,62 @@ def load_model(model: str, device: str, compute_type: str, cpu_compute_type: str
     raise RuntimeError("; ".join(tried) or str(last_error))
 
 
+
+
+def _try_mlx_whisper(args, audio: str) -> dict | None:
+    """在 Apple Silicon macOS 上可选尝试 mlx-whisper；未安装时返回 None 交由 faster-whisper 接管。"""
+    if sys.platform != "darwin":
+        return None
+    try:
+        import mlx_whisper  # type: ignore[import-not-found]
+    except Exception:
+        print("[WHISPER] mlx-whisper 未安装，已平滑回退到 faster-whisper CPU", file=sys.stderr)
+        return None
+
+    started = time.time()
+    repo = f"mlx-community/whisper-{args.model}-mlx"
+    kwargs = {}
+    if args.language:
+        kwargs["language"] = args.language
+    if args.initial_prompt:
+        kwargs["initial_prompt"] = args.initial_prompt
+    result = mlx_whisper.transcribe(audio, path_or_hf_repo=repo, **kwargs)
+    raw_segs = result.get("segments") or []
+    offset = float(args.offset)
+    segments = []
+    for idx, seg in enumerate(raw_segs):
+        txt = str(seg.get("text") or "").strip()
+        if not txt:
+            continue
+        segments.append({
+            "index": idx,
+            "start": round(float(seg.get("start", 0.0)) + offset, 3),
+            "end": round(float(seg.get("end", 0.0)) + offset, 3),
+            "speaker": None,
+            "text": txt,
+            "source": "asr",
+            "avg_logprob": seg.get("avg_logprob"),
+            "no_speech_prob": seg.get("no_speech_prob"),
+            "compression_ratio": seg.get("compression_ratio"),
+            "temperature": seg.get("temperature", 0.0),
+        })
+    duration = round(max((s["end"] - offset for s in segments), default=0.0), 3)
+    elapsed = round(time.time() - started, 2)
+    print(f"[WHISPER] engine=mlx-whisper model={args.model} device=mps elapsed={elapsed}s segments={len(segments)}", file=sys.stderr)
+    return {
+        "source": "asr",
+        "engine": "mlx-whisper",
+        "model": args.model,
+        "device": "mps",
+        "compute_type": "float16",
+        "audio": audio,
+        "offset": offset,
+        "duration": duration,
+        "language": result.get("language") or args.language,
+        "n_speakers": None,
+        "segments": segments,
+    }
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Local faster-whisper transcription")
     parser.add_argument("--audio", required=True, help="待转写的音频路径（建议 16kHz 单声道 wav）")
@@ -132,11 +191,22 @@ def main() -> None:
     parser.add_argument("--clip-start", type=float, default=None, help="只转写音频内的这一段（秒，相对音频起点）")
     parser.add_argument("--clip-end", type=float, default=None, help="同上，结束位置")
     parser.add_argument("--no-vad", action="store_true", help="关闭 VAD 静音过滤")
+    parser.add_argument("--prefer-mlx", action="store_true", help="macOS Apple Silicon 优先尝试 mlx-whisper Metal 加速")
     args = parser.parse_args()
 
     audio = os.path.abspath(args.audio)
     if not os.path.isfile(audio):
         die("WHISPER_AUDIO_MISSING", f"音频不存在：{audio}", "确认 --audio 路径，必要时先跑 cut_audio.mjs")
+
+    if args.prefer_mlx and args.clip_start is None and args.clip_end is None:
+        mlx_payload = _try_mlx_whisper(args, audio)
+        if mlx_payload is not None:
+            out_path = os.path.abspath(args.out)
+            os.makedirs(os.path.dirname(out_path), exist_ok=True)
+            with open(out_path, "w", encoding="utf-8") as fh:
+                json.dump(mlx_payload, fh, ensure_ascii=False, indent=2)
+                fh.write("\n")
+            return
 
     try:
         model_obj, device, compute_type, tried = load_model(

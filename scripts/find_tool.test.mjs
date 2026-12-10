@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import path from 'node:path';
-import { findTool } from './find_tool.mjs';
+import { EXTRA_DIRS, findTool } from './find_tool.mjs';
 
 test('能从 PATH 找到常见工具', () => {
   assert.ok(findTool('node'), '应能找到 node');
@@ -26,4 +26,8 @@ test('候选目录顺序里包含持久化目录', () => {
   const resolved = findTool('yt-dlp');
   assert.ok(resolved || true);
   // 即使当前环境没有 yt-dlp，也不能因此报错
+});
+
+test('EXTRA_DIRS 包含 macOS Apple Silicon Homebrew 路径 /opt/homebrew/bin', () => {
+  assert.ok(EXTRA_DIRS.includes('/opt/homebrew/bin'));
 });
