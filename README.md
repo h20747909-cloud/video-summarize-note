@@ -205,16 +205,16 @@ Step 7  tag_and_archive     分类打标签 → 归档进知识库
 
 ## 发布到飞书
 
-配套 skill：[lark-note-publish](https://github.com/h20747909-cloud/lark-note-publish)
+飞书发布能力已直接内置（原 `lark-note-publish` 已合并至 `scripts/feishu/` 与 `references/feishu/`），无需额外安装配套 skill
 
 把归档好的笔记发成飞书云文档，并把飞书链接回写进本地知识库（索引条目会多一个 `[飞书](...)` 链接）。
 
 ```bash
-node scripts/publish.mjs --archive-dir "<归档目录>" --dry-run   # 先看计划
-node scripts/publish.mjs --archive-dir "<归档目录>"             # 真发布
+node scripts/feishu/publish.mjs --archive-dir "<归档目录>" --dry-run   # 先看计划
+node scripts/feishu/publish.mjs --archive-dir "<归档目录>"             # 真发布
 ```
 
-主 skill 本身仍然全流程本地跑、不碰任何云端 API —— 只有你明确要求时才走这一步。
+非飞书环境且未启用 `feishu-doc` 时，流水线不会读取任何飞书契约或参考文档，全流程纯本地运行。
 
 ## Roadmap
 

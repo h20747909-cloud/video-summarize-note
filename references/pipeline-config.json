@@ -203,6 +203,7 @@
       "filename": "summary-card.md"
     },
     "feishu": {
+      "enabled": false,
       "adapter": "lark-cli",
       "target_folder": null,
       "include_transcript": false,

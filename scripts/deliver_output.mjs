@@ -262,7 +262,7 @@ export async function deliverOutputs({
     results['feishu-doc'] = {
       status: archivedTo ? 'ready_for_publish_to_feishu' : 'pending_archive',
       archived_to: archivedTo,
-      next_step: '由 publish_to_feishu 契约调用 lark-note-publish 执行飞书发布（可选）'
+      next_step: '由 publish_to_feishu 契约调用内置 scripts/feishu/publish.mjs 或宿主飞书插件执行发布（仅飞书环境）'
     };
   }
 

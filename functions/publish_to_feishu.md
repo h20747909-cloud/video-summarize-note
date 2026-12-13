@@ -2,7 +2,7 @@
 
 ## Purpose
 
-把归档好的笔记条目发布到飞书云文档，并把飞书链接回写进知识库条目。仅在用户明确要求或 Step 0 初始化已启用 `feishu-doc` 时执行。
+把归档好的笔记条目发布到飞书云文档，并把飞书链接回写进知识库条目（原 `lark-note-publish` 已内置合并）。**环境门控：仅在飞书环境或用户明确要求启用 `feishu-doc` 时才读取并执行本契约；非飞书环境直接跳过，不读取任何飞书参考文档。**
 
 ## Input
 
@@ -29,12 +29,10 @@
 2. 检查 `meta.json` 是否已有 `feishu_url`；已有则不重复发布，提示如需覆盖加 `--force`。
 3. 读取 `references/pipeline-config.json` 的 `delivery.feishu`：
    - **`adapter === "lark-cli"`（默认）**：
-     1. 调用 `lark-note-publish` 的 `scripts/prepare_md.mjs`，产出 `<archived_to>/.feishu-build/notes.md`（剥离 YAML front-matter，图片相对路径改为 `@./assets/x.png`，缺失图片降级为提示文本，转义正文中的 `<` 与 `$`）。
-     2. 在 `<archived_to>` 目录下执行：
+     1. 直接执行内置发布脚本（内部已集成 `scripts/feishu/prepare_md.mjs`、建文档、`+fetch` 回读校验、回写 `meta.json` 与刷新索引；命令与权限参考 `references/feishu/lark-cli-commands.md` 与 `references/feishu/scopes.md`）：
         ```bash
-        cd "<archived_to>" && lark-cli docs +create --doc-format markdown --content "@./.feishu-build/notes.md" --title "<标题>" --format json
+        node scripts/feishu/publish.mjs --archive-dir "<archived_to>"
         ```
-     3. 回读校验：`lark-cli docs +fetch --doc "<document_id>" --scope outline --format json`，为空报 `[VERIFY_EMPTY]`。
    - **`adapter === "host-plugin"`（如 OpenClaw 的 `feishu_doc` / `feishu_drive` 插件）**：
      1. 列目录或创建归档文件夹（如 `delivery.feishu.target_folder`）必须调用 **`feishu_drive`** 动作（不要误用 `feishu_doc` 操作文件夹）。
      2. 创建/写入文档调用 **`feishu_doc`** 动作。不要预先假定“Markdown 表格不会转换”，创建后通过回读文档 `block_types`（实测支持 `block_type=31` Table + `32` TableCell）验证实际渲染结果。

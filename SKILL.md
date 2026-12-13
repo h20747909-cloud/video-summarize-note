@@ -29,7 +29,7 @@ description: 把视频变成知识库条目或轻量笔记：支持并行子代�
    - `local-markdown`（默认）：输出 `notes.md`、`transcript.md`、`assets/`（适配 Obsidian / Logseq）。
    - `archive-library`（默认）：按 `references/taxonomy.json` 分类归档并刷新知识库索引 `index.md`。
    - `summary-card`（可选）：生成精简 `summary-card.md` 供 IM 机器人直接回复。
-   - `feishu-doc`（可选）：仅在用户明确要求或初始化已开启时触发，按 `delivery.feishu.adapter` 路由到 `lark-cli` 或宿主飞书插件（缺权限报 `[SCOPE_MISSING]`，不强行重试）。
+   - `feishu-doc`（可选，环境门控）：原 `lark-note-publish` 已内置合并到 `scripts/feishu/` 与 `references/feishu/`。**非飞书环境且未要求发布飞书时，直接跳过并禁止读取 `functions/publish_to_feishu.md` 与 `references/feishu/*`**；仅在飞书环境或用户明确要求时按 `delivery.feishu.adapter` 路由执行。
 4. **首次使用必须先过 Onboarding Gate，未对齐前禁止开跑**。跑 `scripts/self_check.mjs` 体检环境，并在首次运行时通过 `ask_user` 一次性对齐 6 项契约：`active_profile`、`workspace.work_root`（与 `library.root` 物理隔离）、`library.root`、`whisper.model`、`download.cookies_file`（可选，不配则显式确认单路 `asr_only`）以及 `delivery.default_targets` / `delivery.feishu`。全部写回 `references/pipeline-config.json` 并标记 `--complete-onboarding` 后，后续运行不再重复提问。
 5. **单一真源约束**。`references/pipeline-config.json` 是所有路径、Cookies、模型参数、切段规则与命名模式（如抽帧 `%05d`）的单一真源。如果宿主环境（如 OpenClaw）拆出了独立的下载、工具链或飞书发布子技能，也必须直接读取本配置，不得在外部各自硬编码路径或参数。
 6. **渐进式披露是硬约束，不是建议**。
@@ -51,7 +51,7 @@ description: 把视频变成知识库条目或轻量笔记：支持并行子代�
 | `dual_path_policy` | Segment processing | 双路比对流程与冲突字段；仅当有内嵌字幕轨时才读。 |
 | `glossary` | Segment processing | 专有名词与术语表。 |
 | `taxonomy` | Before `tag_and_archive` | 分类目录表与关键词规则。 |
-| `lark_note_publish` | On `publish_to_feishu` | 配套飞书 skill（`lark-note-publish`）或宿主飞书插件的命令与坑。只在发布飞书时才读。 |
+| `feishu_publish_docs` | On `publish_to_feishu` | 内置飞书参考（`references/feishu/lark-cli-commands.md`、`scopes.md`）。**仅飞书环境且启用 `feishu-doc` 时按需读取；非飞书环境禁止读取。** |
 | `segment_worker_manual` | Sub-agent only | 子 agent 执行手册，位于 `sub-skills/segment-worker/SKILL.md`。 |
 
 ## External Inputs
@@ -79,7 +79,7 @@ description: 把视频变成知识库条目或轻量笔记：支持并行子代�
 | 5 | `compose_notes` | `part_result[]` + `transcript` | `notes_content` |
 | 6 | `verify_and_export` | `notes_content` + `transcript` | `notes.md` + `transcript.md` + `verify.json` |
 | 7 | `deliver_output` | `notes.md` + `transcript.md` + `targets` | `delivery_report.json`（含本地 Markdown / 摘要卡片 / 归档索引） |
-| 8 | `publish_to_feishu`（可选） | `archived_to` | 飞书云文档 + 回写的 `feishu_url` |
+| 8 | `publish_to_feishu`（飞书环境可选） | `archived_to` | 飞书云文档 + 回写的 `feishu_url`（非飞书环境跳过） |
 
 Step 7 底层会按需调用 `tag_and_archive`（分类打标、不覆盖归档、刷新 `index.md`），也可仅输出 `local-markdown` 或 `summary-card`。
 

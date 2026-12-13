@@ -36,7 +36,7 @@
    - `local-markdown`：保留并校验 `notes.md`、`transcript.md`、`assets/`（适配 Obsidian / Logseq）。
    - `summary-card`：生成紧凑 IM 摘要卡片 `summary-card.md` 与 `artifacts/summary-card.json`（适配机器人直接回复）。
    - `archive-library`：若 `library_root` 与 `pipeline-config.json` 的 `library.root` 均未配置，返回 `needs_library_root` 提示先按 `tag_and_archive` 询问用户；已配置则自动分类、归档并刷新 `index.md`。
-   - `feishu-doc`：仅在用户明确要求时启用，随后按 `functions/publish_to_feishu.md` 调用 `lark-note-publish` 执行发布。
+   - `feishu-doc`：**仅在飞书宿主环境或用户明确要求时启用**，随后按 `functions/publish_to_feishu.md` 调用内置 `scripts/feishu/publish.mjs`（或宿主飞书插件）执行发布；非飞书环境直接跳过，**不要读取 `functions/publish_to_feishu.md`**。
 
 ## Errors
 
