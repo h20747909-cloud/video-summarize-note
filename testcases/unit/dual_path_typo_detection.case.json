@@ -1,0 +1,121 @@
+{
+  "schema_version": "0.1.0",
+  "kind": "functional_skill_testcase",
+  "case_id": "video-to-notes-layered__process_segment__dual_path_typo_detection",
+  "skill": "video-to-notes-layered",
+  "function_name": "process_segment",
+  "input": {
+    "asr_segments": [
+      {
+        "index": 0,
+        "start": 180.0,
+        "end": 186.9,
+        "text": "缓存策略我们分为本地缓存和分布式缓存，两级缓存是常见的组合方式。"
+      },
+      {
+        "index": 1,
+        "start": 360.0,
+        "end": 366.0,
+        "text": "数据库连接池需要关注最大连接数、空闲回收时间和健康检查机制。"
+      }
+    ],
+    "subtitle_segments": [
+      {
+        "index": 0,
+        "start": 180.0,
+        "end": 186.9,
+        "text": "缓存策略我们分为本地缓存和分级式缓存两级缓存是常见的组合方式",
+        "global_start": 180.0,
+        "global_end": 186.9
+      },
+      {
+        "index": 1,
+        "start": 360.0,
+        "end": 366.0,
+        "text": "数据库链接池需要关注最大连接数空闲回收时间和健康检查机制",
+        "global_start": 360.0,
+        "global_end": 366.0
+      }
+    ]
+  },
+  "actual_output": {
+    "stats": {
+      "matched": 43,
+      "mismatch": 2,
+      "typo": 2,
+      "asr_only": 0,
+      "sub_only": 0,
+      "threshold": 0.95
+    },
+    "conflicts": [
+      {
+        "kind": "mismatch",
+        "severity": "typo",
+        "asr_block_text": "布",
+        "subtitle_block_text": "级"
+      },
+      {
+        "kind": "mismatch",
+        "severity": "typo",
+        "asr_block_text": "接",
+        "subtitle_block_text": "链"
+      }
+    ]
+  },
+  "expected_output": {
+    "stats": {
+      "matched": 43,
+      "mismatch": 2,
+      "typo": 2,
+      "asr_only": 0,
+      "sub_only": 0,
+      "threshold": 0.95
+    },
+    "conflicts": [
+      {
+        "kind": "mismatch",
+        "severity": "typo",
+        "asr_block_text": "布",
+        "subtitle_block_text": "级"
+      },
+      {
+        "kind": "mismatch",
+        "severity": "typo",
+        "asr_block_text": "接",
+        "subtitle_block_text": "链"
+      }
+    ]
+  },
+  "assertions": [
+    {
+      "type": "equal",
+      "actual": "output.stats.mismatch",
+      "expected": "expected_output.stats.mismatch"
+    },
+    {
+      "type": "equal",
+      "actual": "output.stats.typo",
+      "expected": "expected_output.stats.typo"
+    },
+    {
+      "type": "equal",
+      "actual": "output.stats.asr_only",
+      "expected": "expected_output.stats.asr_only"
+    },
+    {
+      "type": "equal",
+      "actual": "output.stats.sub_only",
+      "expected": "expected_output.stats.sub_only"
+    },
+    {
+      "type": "equal",
+      "actual": "output.conflicts.0.severity",
+      "expected": "expected_output.conflicts.0.severity"
+    },
+    {
+      "type": "equal",
+      "actual": "output.conflicts.1.asr_block_text",
+      "expected": "expected_output.conflicts.1.asr_block_text"
+    }
+  ]
+}

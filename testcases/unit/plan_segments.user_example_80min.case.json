@@ -1,0 +1,91 @@
+{
+  "schema_version": "0.1.0",
+  "kind": "functional_skill_testcase",
+  "case_id": "video-to-notes-layered__plan_segments__user_example_80min",
+  "skill": "video-to-notes-layered",
+  "function_name": "plan_segments",
+  "input": {
+    "duration": 4800,
+    "config": {}
+  },
+  "actual_output": {
+    "duration": 4800,
+    "mode": "segmented",
+    "decision": "segmented: duration > split_min_seconds (3600s), segment=3000s overlap=60s",
+    "segment_count": 2,
+    "segments": [
+      {
+        "index": 0,
+        "start": 0,
+        "end": 3000,
+        "merged_tail": false,
+        "duration": 3000,
+        "part_id": "part-01"
+      },
+      {
+        "index": 1,
+        "start": 2940,
+        "end": 4800,
+        "merged_tail": false,
+        "duration": 1860,
+        "part_id": "part-02"
+      }
+    ]
+  },
+  "expected_output": {
+    "duration": 4800,
+    "mode": "segmented",
+    "decision": "segmented: duration > split_min_seconds (3600s), segment=3000s overlap=60s",
+    "segment_count": 2,
+    "segments": [
+      {
+        "index": 0,
+        "start": 0,
+        "end": 3000,
+        "merged_tail": false,
+        "duration": 3000,
+        "part_id": "part-01"
+      },
+      {
+        "index": 1,
+        "start": 2940,
+        "end": 4800,
+        "merged_tail": false,
+        "duration": 1860,
+        "part_id": "part-02"
+      }
+    ]
+  },
+  "assertions": [
+    {
+      "type": "equal",
+      "actual": "output.mode",
+      "expected": "expected_output.mode"
+    },
+    {
+      "type": "equal",
+      "actual": "output.segment_count",
+      "expected": "expected_output.segment_count"
+    },
+    {
+      "type": "equal",
+      "actual": "output.segments.0.start",
+      "expected": "expected_output.segments.0.start"
+    },
+    {
+      "type": "equal",
+      "actual": "output.segments.0.end",
+      "expected": "expected_output.segments.0.end"
+    },
+    {
+      "type": "equal",
+      "actual": "output.segments.1.start",
+      "expected": "expected_output.segments.1.start"
+    },
+    {
+      "type": "equal",
+      "actual": "output.segments.1.end",
+      "expected": "expected_output.segments.1.end"
+    }
+  ]
+}

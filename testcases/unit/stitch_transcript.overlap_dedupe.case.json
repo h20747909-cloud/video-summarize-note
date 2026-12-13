@@ -1,0 +1,130 @@
+{
+  "schema_version": "0.1.0",
+  "kind": "functional_skill_testcase",
+  "case_id": "video-to-notes-layered__stitch_transcript__overlap_dedupe",
+  "skill": "video-to-notes-layered",
+  "function_name": "stitch_transcript",
+  "input": {
+    "parts": [
+      {
+        "part_id": "part-01",
+        "start": 0,
+        "end": 420,
+        "segments": [
+          {
+            "start": 0,
+            "end": 3,
+            "text": "第一段的开头。"
+          },
+          {
+            "start": 417,
+            "end": 420,
+            "text": "第一段的结尾。"
+          }
+        ]
+      },
+      {
+        "part_id": "part-02",
+        "start": 390,
+        "end": 810,
+        "segments": [
+          {
+            "start": 390,
+            "end": 393,
+            "text": "第一段的结尾。"
+          },
+          {
+            "start": 393,
+            "end": 396,
+            "text": "重复内容"
+          },
+          {
+            "start": 421,
+            "end": 424,
+            "text": "第二段的新内容。"
+          }
+        ]
+      }
+    ]
+  },
+  "actual_output": {
+    "segments": [
+      {
+        "start": 0,
+        "end": 3,
+        "text": "第一段的开头。"
+      },
+      {
+        "start": 417,
+        "end": 420,
+        "text": "第一段的结尾。"
+      },
+      {
+        "start": 421,
+        "end": 424,
+        "text": "第二段的新内容。"
+      }
+    ],
+    "boundaries": [
+      {
+        "between": [
+          "part-01",
+          "part-02"
+        ],
+        "at": 421,
+        "needs_join": false
+      }
+    ]
+  },
+  "expected_output": {
+    "segments": [
+      {
+        "start": 0,
+        "end": 3,
+        "text": "第一段的开头。"
+      },
+      {
+        "start": 417,
+        "end": 420,
+        "text": "第一段的结尾。"
+      },
+      {
+        "start": 421,
+        "end": 424,
+        "text": "第二段的新内容。"
+      }
+    ],
+    "boundaries": [
+      {
+        "between": [
+          "part-01",
+          "part-02"
+        ],
+        "at": 421,
+        "needs_join": false
+      }
+    ]
+  },
+  "assertions": [
+    {
+      "type": "equal",
+      "actual": "output.segments.0.text",
+      "expected": "expected_output.segments.0.text"
+    },
+    {
+      "type": "equal",
+      "actual": "output.segments.1.text",
+      "expected": "expected_output.segments.1.text"
+    },
+    {
+      "type": "equal",
+      "actual": "output.segments.2.text",
+      "expected": "expected_output.segments.2.text"
+    },
+    {
+      "type": "equal",
+      "actual": "output.boundaries.0.needs_join",
+      "expected": "expected_output.boundaries.0.needs_join"
+    }
+  ]
+}

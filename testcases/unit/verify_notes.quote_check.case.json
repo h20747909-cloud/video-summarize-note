@@ -1,0 +1,76 @@
+{
+  "schema_version": "0.1.0",
+  "kind": "functional_skill_testcase",
+  "case_id": "video-to-notes-layered__verify_notes__quote_not_in_transcript",
+  "skill": "video-to-notes-layered",
+  "function_name": "verify_and_export",
+  "input": {
+    "content": {
+      "title": "测试笔记",
+      "summary": "摘要",
+      "sections": [
+        {
+          "title": "第一章",
+          "start": 0,
+          "end": 60,
+          "points": [
+            {
+              "text": "要点一",
+              "t": 10
+            }
+          ],
+          "quotes": [
+            {
+              "text": "这句话不在逐字稿里",
+              "t": 20
+            }
+          ]
+        }
+      ]
+    },
+    "transcript": {
+      "segments": [
+        {
+          "start": 0,
+          "end": 5,
+          "text": "逐字稿里的真实内容"
+        }
+      ]
+    },
+    "meta": {
+      "duration": 60
+    }
+  },
+  "actual_output": {
+    "ok": false,
+    "errors": [
+      {
+        "code": "QUOTE_NOT_IN_TRANSCRIPT",
+        "message": "章节「第一章」的金句在逐字稿中找不到出处"
+      }
+    ],
+    "warnings": []
+  },
+  "expected_output": {
+    "ok": false,
+    "errors": [
+      {
+        "code": "QUOTE_NOT_IN_TRANSCRIPT",
+        "message": "章节「第一章」的金句在逐字稿中找不到出处"
+      }
+    ],
+    "warnings": []
+  },
+  "assertions": [
+    {
+      "type": "equal",
+      "actual": "output.ok",
+      "expected": "expected_output.ok"
+    },
+    {
+      "type": "equal",
+      "actual": "output.errors.0.code",
+      "expected": "expected_output.errors.0.code"
+    }
+  ]
+}
