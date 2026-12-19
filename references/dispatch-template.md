@@ -21,6 +21,10 @@
 - `glossary`: {{GLOSSARY_PATH}}
 - `correction_policy`: {{CORRECTION_POLICY}}
 - `dual_path_policy`: {{DUAL_PATH_POLICY}} —— skill 的 `references/dual-path-policy.md`；**仅当 `subtitle_track` 非 null 时子 agent 才会读它**
+- `profile`: {{PROFILE}}
+- `asr_strategy`: {{ASR_STRATEGY}}
+- `extract_frames`: {{EXTRACT_FRAMES}}
+- `ocr_frames`: {{OCR_FRAMES}}
 - `worker_manual`: {{WORKER_MANUAL}}
 
 ## 执行步骤
@@ -31,9 +35,9 @@
 
 ## 交付物
 
-- `{{WORK_DIR}}/{{PART_ID}}.transcript.json`
-- `{{WORK_DIR}}/{{PART_ID}}.summary.json`
-- `{{WORK_DIR}}/{{PART_ID}}.images.json`
+- `{{WORK_DIR}}/artifacts/cut/{{PART_ID}}.transcript.json`
+- `{{WORK_DIR}}/artifacts/cut/{{PART_ID}}.summary.json`
+- `{{WORK_DIR}}/artifacts/cut/{{PART_ID}}.images.json`
 
 ## 回执格式（唯一需要回给主 agent 的内容）
 

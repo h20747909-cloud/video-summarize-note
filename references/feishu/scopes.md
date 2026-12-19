@@ -1,6 +1,6 @@
 # 一次性开通的 scope 清单
 
-应用：`cli_ab8331aa1f611d1e`（profile `qwenwork`，brand feishu）
+应用：你自己的飞书应用 App ID（开放平台 → 应用 → 凭证与基础信息；可用环境变量 `FEISHU_APP_ID` 传入）
 
 ## 现状
 
@@ -57,12 +57,14 @@ im:message:send_as_bot
 申请页：
 
 ```
-https://open.feishu.cn/page/scope-apply?clientID=cli_ab8331aa1f611d1e
+https://open.feishu.cn/page/scope-apply?clientID=<你的 App ID>
 ```
+
+`scripts/feishu/publish.mjs` 报缺 scope 时会按 `FEISHU_APP_ID` 拼这个链接；未设置则给应用列表页 `https://open.feishu.cn/app`。
 
 后台开通后**应用要重新发版**才会生效。发版后跑一次自查：
 
-```powershell
+```bash
 lark-cli auth status
 lark-cli drive files list --page-size 1 --format json   # 不再报 99991672 即通过
 lark-cli wiki +space-list --format json

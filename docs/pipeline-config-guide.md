@@ -42,7 +42,7 @@
 
 ## download
 
-B 站 WAF 在机房 IP 上拦浏览器 UA；工具型 UA 可通过。B 站实测（2026-11-30）：无 cookie 最高只能下 720P（1080P 要大会员），且拿不到 CC 字幕轨 —— 双路纠错要靠登录态。cookies_file / cookies_from_browser 填上就能拿到字幕和 1080P。
+B 站 WAF 在机房 IP 上拦浏览器 UA；工具型 UA 可通过。B 站实测（2026-11-30）：无 cookie 最高只能下 720P（1080P 要大会员），且拿不到 CC 字幕轨 —— 双路纠错要靠登录态。cookies_file / cookies_from_browser 填上就能拿到字幕和 1080P。write_subs（默认 true）控制是否落字幕轨，sub_langs（默认 zh-Hans,zh-CN,zh-Hant,en）是下载字幕的语言优先级。
 
 ## asr_view
 
@@ -58,15 +58,15 @@ B 站 WAF 在机房 IP 上拦浏览器 UA；工具型 UA 可通过。B 站实测
 
 ## self_check
 
-首次使用自检。state_dir 为空时落到 <skill_root>/state 或 ~/.cache/video-to-notes-layered。max_age_days 内复检过就跳过。
+首次使用自检。state_dir 为空时落到 <skill_root>/state 或 ~/.cache/video-to-notes-layered。只有上一次体检 ok=true 且仍在 max_age_days 内才跳过复用；失败过的体检不会被缓存成通过。
 
 ## execution
 
-编排执行器适配：auto 根据分段数与宿主是否支持 sub-agent 自动路由；也可显式指定 subagent / serial-batch / single-pass。
+编排执行器适配：auto 根据分段数与宿主是否支持 sub-agent 自动路由（supports_subagent 缺省按 false 处理，不假设宿主支持子代理）；也可显式指定 subagent / serial-batch / single-pass。local-lite 与开启 remote_ssh 的预设强制走 serial-batch（subtitle_only / 外部钩子 / SSH 包装只有命令规划路径能执行）；local-lite 无字幕又无 external_asr_hook 时直接报 [LOCAL_LITE_NO_ASR_SOURCE]。
 
 ## profiles
 
-算力与环境预设：local-lite（在线/内嵌字幕优先 + 可插拔外部 ASR 钩子，零本地重算力）、cloud-server（高配云主机或 SSH 远端全速执行）、local-full（默认 1 核/3GB 串行全套本地离线）。
+算力与环境预设：local-lite（在线/内嵌字幕优先 + 可插拔外部 ASR 钩子，零本地重算力）、cloud-server（高配云主机或 SSH 远端全速执行）、local-full（默认 1 核/3GB 串行全套本地离线）、mac-silicon（Apple Silicon 优先 mlx-whisper Metal 加速）。
 
 ## delivery
 
@@ -74,7 +74,7 @@ B 站 WAF 在机房 IP 上拦浏览器 UA；工具型 UA 可通过。B 站实测
 
 ## delivery.feishu
 
-飞书发布适配器：lark-cli（仓库自带 lark-note-publish）或 host-plugin（如 OpenClaw 的 feishu_doc / feishu_drive 插件）。
+飞书发布适配器：lark-cli（仓库自带 scripts/feishu/）或 host-plugin（如 OpenClaw 的 feishu_doc / feishu_drive 插件）。enabled 不是手填的开关：首次初始化对齐时 --targets 含 feishu-doc 就写回 true，否则 false。
 
 ## workspace
 
@@ -82,4 +82,8 @@ B 站 WAF 在机房 IP 上拦浏览器 UA；工具型 UA 可通过。B 站实测
 
 ## onboarding
 
-首次运行前必须对齐的初始化契约状态（work_root / library_root / model / profile / cookies_file / delivery）。completed=true 且 version 匹配时跳过新手引导。
+首次运行前必须对齐的初始化契约状态（work_root / library_root / model / profile / cookies_file / delivery）。completed=true 且 version 匹配时跳过新手引导；`--complete-onboarding` 必须一次给齐 6 个参数（`--model` / `--profile` / `--work-root` / `--library-root` / `--cookies-file` / `--targets`），缺任一报 `[ONBOARDING_INCOMPLETE]`。
+
+## background
+
+后台作业执行器（`scripts/job_runner.mjs`）的配置。`writer_cmd` 是写作钩子命令模板（占位符 `{task}` / `{part_id}` / `{prompt_file}` / `{work_dir}` / `{skill_root}`，同时注入 `V2N_JOB_WORK_DIR` / `V2N_JOB_TASK` / `V2N_JOB_PART_ID` / `V2N_JOB_PROMPT_FILE` / `V2N_SKILL_ROOT`）：留空则作业停在 `awaiting_model` 等人来写，配了就由该命令自动写分段产物与成稿编辑层，整条流水线无人值守跑完。`log_tail_lines` 是 `job_runner.mjs logs` 的默认回看行数。注意空占位符会被 shell 吃掉（成稿阶段 `part_id` 为空），模板里给占位符加引号（`"{part_id}"`）或让钩子读 `V2N_JOB_*` 环境变量更稳。

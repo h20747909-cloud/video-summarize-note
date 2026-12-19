@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-5FA04E.svg)](package.json)
 [![Local](https://img.shields.io/badge/%E8%BD%AC%E5%86%99-%E5%85%A8%E6%9C%AC%E5%9C%B0-8A2BE2.svg)](references/pipeline-config.json)
-[![Tests](https://img.shields.io/badge/tests-114%20passing-22A06B.svg)](scripts/)
+[![Tests](https://img.shields.io/badge/tests-248%20passing-22A06B.svg)](scripts/)
 
 > **把视频变成你知识库里的一条条目。**
 
@@ -21,7 +21,7 @@
 | **产出** | 一段文字摘要，读完就没了 | **成稿级总结稿**（多级编号章节 / 成段正文 / 对比表格 / 引用块 / 附表）+ **带时间戳的文字稿** + **关键画面**，每段都能跳回原视频那一秒 |
 | **生命周期** | 用完即弃 | 自动归档进分类目录、写好 front-matter、记下来源 → **攒成一个能用的知识库** |
 | **隐私** | 视频上传到别人的服务器 | **全流程本地跑**（faster-whisper + ffmpeg），**视频不出你的机器**，不需要任何 API Key |
-| **可复现** | 每次结果都不一样 | 8 步固定流水线 + 参数集中在配置文件 + 114 个单元测试，**同参数同结果** |
+| **可复现** | 每次结果都不一样 | Step 0–8 固定流水线 + 参数集中在配置文件 + 248 个单元测试，**同参数同结果** |
 | **纠错** | 不提 | 没有字幕轨时，用识别置信度找出听不清的片段，带术语表热词二次重转；低置信片段会被标出来而不是混过去 |
 | **规模** | 长视频容易崩 | 超过 60 分钟自动切段（每段 50 分钟、重叠 1 分钟），并行处理后拼回一条完整时间轴 |
 
@@ -124,20 +124,36 @@ pip install faster-whisper==1.2.1 av==13.1.0 yt-dlp
 ## 它是怎么工作的
 
 ```
-Step 0  self_check          体检 + 确认转写模型
-Step 1  resolve_source      本地文件 或 链接（yt-dlp）
-Step 2  plan_segments       ≤50min 直切 / >60min 按 50min 切、重叠 1min
-Step 3  process_segment     并行派子 agent：转写 → 纠错 → 选图 → 切小节写成段落
-Step 4  stitch_transcript   重叠去重 + 小节合并 + 成段 → 可读文字稿
-Step 5  compose_notes       骨架落位 → 主 agent 把小节编成章并起标题
-Step 6  verify_and_export   一致性校验 + 效果度量
-Step 7  tag_and_archive     分类打标签 → 归档进知识库
+Step 0   self_check               体检 + 确认转写模型
+Step 1   resolve_source           本地文件 或 链接（yt-dlp）
+Step 2   plan_segments             ≤50min 直切 / >60min 按 50min 切、重叠 1min
+Step 2.5 select_execution_mode    按宿主能力与算力预设选 subagent / serial-batch / single-pass
+Step 3   process_segment           并行派子 agent：转写 → 纠错 → 选图 → 切小节写成段落
+Step 4   stitch_transcript         重叠去重 + 小节合并 + 成段 → 可读文字稿
+Step 5   compose_notes             骨架落位 → 主 agent 把小节编成章并起标题
+Step 6   verify_and_export         一致性校验 + 效果度量
+Step 7   deliver_output            按出口交付（本地 Markdown / 摘要卡片 / 分类归档进知识库）
+Step 8   publish_to_feishu         飞书环境可选：发云文档并回写链接
 ```
 
 设计上有两条硬规矩：
 
 - **主 agent 不读逐字稿正文。** 子 agent 读完自己那段的原文，交回小节、段落、表格、引用这些成品内容。主 agent 只看小节标题与时间范围，负责编章、起标题。这样上下文不会随视频长度爆炸。
 - **确定性工作全在脚本里。** 切段、落位、算分、打标签、渲染 —— 模型只负责它该负责的判断。
+
+**长任务可以放后台跑。** 转写、抽帧在 4 核机器上也要几十分钟，不必占着一个对话回合等：
+
+```bash
+# 起一个后台作业：下载 → 探测 → 切段 → 切片 → 转写链 → 抽帧 / OCR 全在后台跑
+node scripts/job_runner.mjs start --source "<链接或本地路径>" --profile local-lite
+
+# 跑到「等模型写作」就停：每段提示词在 artifacts/writing/，状态在 artifacts/job.json
+node scripts/job_runner.mjs status
+# 模型（或你配的 writer_cmd 钩子）写完产物后续跑：缝合 → 成稿 → 校验 → 交付
+node scripts/job_runner.mjs resume <作业目录>
+```
+
+后台进程停在模型写作边界，把要写的文件与提示词摆好；事后 `resume` 续跑，已完成的转写与抽帧不重算。状态、阶段与断点都落盘在 `artifacts/job.json`，日志在 `logs/job.log`。
 
 ---
 
@@ -177,6 +193,7 @@ Step 7  tag_and_archive     分类打标签 → 归档进知识库
 | `taxonomy`（`references/taxonomy.json`） | 你的分类体系：分类名、目录名、关键词 |
 | `library` | 知识库根目录、分类归档行为 |
 | `download` | yt-dlp 参数：UA、清晰度、**登录态 cookie** |
+| `background` | 后台作业：写作钩子 `writer_cmd` 与 `logs` 默认回看行数 |
 
 归档根目录第一次用时会问你；不想配也可以让它用默认目录，之后写回配置不再问。
 
@@ -221,7 +238,7 @@ node scripts/feishu/publish.mjs --archive-dir "<归档目录>"             # 真
 - [ ] 跨库全文检索（逐字稿 + 笔记内容）
 - [ ] 说话人分离（本地引擎目前恒为 `null`）
 - [ ] 增量处理：按内容指纹缓存，重跑只做变化的部分
-- [x] 导出格式：飞书文档（见上方 lark-note-publish）
+- [x] 导出格式：飞书文档（见上方「发布到飞书」）
 - [ ] 更多导出格式：Obsidian / HTML
 
 ## License

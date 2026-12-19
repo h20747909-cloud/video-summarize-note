@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -105,4 +107,38 @@ test('mac-silicon 预设开启 preferMlx 且关闭单核 cpu_lock', async () => 
   assert.equal(route.asr.preferMlx, true);
   assert.equal(route.asr.runLocalWhisper, true);
   assert.equal(route.runtime.cpu_lock, false);
+});
+
+test('不传 config 时 buildProfileRoute 自己从 skill 目录读取预设（不再报 UNKNOWN_PROFILE）', async () => {
+  const route = await buildProfileRoute({ profileName: 'local-full', env: {} });
+  assert.equal(route.profile.name, 'local-full');
+  assert.equal(route.asr.strategy, 'local_whisper');
+  assert.equal(route.frames.extract, true);
+});
+
+test('wrapSshCommand 用 POSIX 单引号转义远端命令，避免 $ / 反引号被远端 shell 展开', () => {
+  const remote = wrapSshCommand({
+    remoteSsh: {
+      enabled: true,
+      host: 'gpu.example',
+      user: 'ubuntu',
+      port: 22,
+      identity_file: '/home/u/my key.pem'
+    },
+    command: "node a.mjs --title 'hi $HOME'"
+  });
+  assert.equal(remote.transport, 'ssh');
+  assert.match(remote.command, /^ssh -i '\/home\/u\/my key\.pem' ubuntu@gpu\.example /);
+  // 单引号被转义成 '\'' 后整条命令仍是一个远端 shell 参数
+  assert.ok(remote.command.endsWith(" 'node a.mjs --title '\\''hi $HOME'\\'''"));
+  assert.equal(remote.command.includes('"'), false);
+});
+
+test('profile_router CLI 不带 --profile 时也能读到配置并输出默认路由', async () => {
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    path.join(skillRoot, 'scripts', 'profile_router.mjs')
+  ], { maxBuffer: 4 * 1024 * 1024 });
+  const route = JSON.parse(stdout);
+  assert.equal(route.profile.name, 'local-full');
+  assert.equal(route.asr.strategy, 'local_whisper');
 });

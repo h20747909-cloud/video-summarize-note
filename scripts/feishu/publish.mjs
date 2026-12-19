@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 /**
  * publish.mjs — 把主 skill 的归档条目发布到飞书云文档，并回写链接到本地知识库。
  *
@@ -39,9 +39,6 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 function findIndexScript() {
   const candidates = [
     path.resolve(HERE, '..', 'library_index.mjs'),
-    path.resolve(HERE, '..', '..', '..', 'video-summarize-note', 'scripts', 'library_index.mjs'),
-    path.resolve(HERE, '..', '..', 'video-to-notes-layered', 'video-to-notes-layered', 'scripts', 'library_index.mjs'),
-    path.resolve(HERE, '..', '..', '..', 'video-to-notes-layered', 'video-to-notes-layered', 'scripts', 'library_index.mjs'),
     path.resolve(HERE, 'refresh_library_index.mjs')
   ];
   for (const candidate of candidates) {
@@ -145,8 +142,18 @@ export const REQUIRED_SCOPES = [
   'im:message', 'im:message:send_as_bot'
 ];
 
-export const SCOPE_APPLY_URL =
-  'https://open.feishu.cn/page/scope-apply?clientID=cli_ab8331aa1f611d1e';
+/**
+ * 飞书应用后台的 scope 申请页。带 clientID 能直接落到你自己的应用；
+ * 没设 FEISHU_APP_ID 时退回应用列表页，不硬编码任何人的 App ID。
+ */
+export function scopeApplyUrl(appId = process.env.FEISHU_APP_ID || '') {
+  const id = String(appId || '').trim();
+  return id
+    ? `https://open.feishu.cn/page/scope-apply?clientID=${encodeURIComponent(id)}`
+    : 'https://open.feishu.cn/app';
+}
+
+export const SCOPE_APPLY_URL = scopeApplyUrl();
 
 function fail(code, message, extra = {}) {
   const payload = { ok: false, error: { code, message, ...extra } };

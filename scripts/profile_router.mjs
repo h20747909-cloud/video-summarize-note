@@ -4,8 +4,14 @@ import {
   loadConfig,
   parseArgs,
   sameFile,
+  skillRootFrom,
   writeJson
 } from './lib.mjs';
+
+/** POSIX 单引号 shell 转义：避免 JSON.stringify 的双引号让 $ / 反引号被远端 shell 展开。 */
+export function shellQuote(value) {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
 
 export function resolveProfile({ profileName = null, config = null, env = process.env } = {}) {
   const cfg = config || {};
@@ -44,9 +50,9 @@ export function wrapSshCommand({ remoteSsh, command }) {
     parts.push('-p', String(Number(remoteSsh.port)));
   }
   if (remoteSsh.identity_file) {
-    parts.push('-i', JSON.stringify(String(remoteSsh.identity_file)));
+    parts.push('-i', shellQuote(String(remoteSsh.identity_file)));
   }
-  parts.push(target, JSON.stringify(command));
+  parts.push(target, shellQuote(command));
   return {
     transport: 'ssh',
     target,
@@ -106,7 +112,7 @@ export async function buildProfileRoute({
   config = null,
   env = process.env
 } = {}) {
-  const cfg = config || (await loadConfig());
+  const cfg = config || (await loadConfig(skillRootFrom(import.meta.url)));
   const profile = resolveProfile({ profileName, config: cfg, env });
   const asr = routeAsrStrategy({ profile, hasSubtitleTrack });
   return {

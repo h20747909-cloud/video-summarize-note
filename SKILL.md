@@ -19,7 +19,7 @@ description: 把视频变成知识库条目或轻量笔记：支持并行子代�
    - `subagent`：并行派发 `sub-skills/segment-worker/SKILL.md`（适配 Hermes 等支持 sub-agent 的框架）。
    - `serial-batch`：本地或 SSH 远端串行批处理全部确定性脚本，主 Agent 只做最终汇总（适配 Claude Code、MiniMax Code、OpenCode 等无 sub-agent 框架）。
    - `single-pass`：短视频单段直通，跳过切段与派发开销。
-   - **长任务边界**：在有 Turn 超时限制的编排器（如 OpenClaw 心跳 ≤ 3 分钟）中，禁止在心跳 turn 里跑下载、转写或抽帧，重活必须走后台异步任务或独立 `automations`。
+   - **长任务边界**：在有 Turn 超时限制的编排器（如 OpenClaw 心跳 ≤ 3 分钟）中，禁止在心跳 turn 里跑下载、转写或抽帧，重活必须走后台异步任务或独立 `automations`。本 skill 自带的后台执行器是 `scripts/job_runner.mjs`（契约见 `functions/run_background_job.md`）：把 Step 1–3 的确定性步骤放后台跑完，到模型写作边界停机交接，模型写完再 `resume` 续跑，全程只占用一次 `start` + 一次 `resume` 的上下文。
 2. **端云混合算力预设（Profiles）**。通过 `scripts/profile_router.mjs` 读取 `pipeline-config.json` 的 `profiles`（可用 `--profile` 或 `V2N_PROFILE` 切换）：
    - `local-lite`：在线/内嵌 CC 字幕优先，无字幕时走可插拔外部 ASR 钩子（零本地重算力消耗）。
    - `cloud-server`：高配云主机或通过 SSH 远端全速执行 `faster-whisper` + 抽帧 + OCR（关闭单核锁）。
@@ -53,6 +53,7 @@ description: 把视频变成知识库条目或轻量笔记：支持并行子代�
 | `taxonomy` | Before `tag_and_archive` | 分类目录表与关键词规则。 |
 | `feishu_publish_docs` | On `publish_to_feishu` | 内置飞书参考（`references/feishu/lark-cli-commands.md`、`scopes.md`）。**仅飞书环境且启用 `feishu-doc` 时按需读取；非飞书环境禁止读取。** |
 | `segment_worker_manual` | Sub-agent only | 子 agent 执行手册，位于 `sub-skills/segment-worker/SKILL.md`。 |
+| `run_background_job` | On long jobs | 后台作业执行器契约：后台跑确定性流水线、模型写作边界停机交接、`resume` 断点续跑。 |
 
 ## External Inputs
 | Field | Source | Description |
@@ -83,8 +84,10 @@ description: 把视频变成知识库条目或轻量笔记：支持并行子代�
 
 Step 7 底层会按需调用 `tag_and_archive`（分类打标、不覆盖归档、刷新 `index.md`），也可仅输出 `local-markdown` 或 `summary-card`。
 
+长视频或 turn 受限的环境把 Step 1–3 交给后台：`node scripts/job_runner.mjs start --source <url|path>` 起后台作业（详见 `functions/run_background_job.md`）。它会跑完下载、探测、切段、切片、转写链与抽帧 / OCR，停在「等模型写作」的交接点；模型按交接提示词写完分段产物与成稿编辑层后，`node scripts/job_runner.mjs resume <作业目录>` 继续 Step 4–7 直到交付。
+
 ## Output Scope
-本 skill 会在 `work_dir`（位于 `workspace.work_root` 下）创建：`notes.md`、`transcript.md`、`summary-card.md`（若启用）、`assets/`、`artifacts/`、`logs/runs/`。不会修改 `source_media` 指向的文件。
+本 skill 会在 `work_dir`（位于 `workspace.work_root` 下）创建：`notes.md`、`transcript.md`、`summary-card.md`（若启用）、`assets/`、`artifacts/`、`logs/runs/`。走后台作业时另有 `artifacts/job.json`（状态机）与 `logs/job.log`、`artifacts/writing/`（交接提示词）。不会修改 `source_media` 指向的文件。
 启用 `archive-library` 时会在 `library.root`（独立于 `work_root`）下创建 `<分类>/<视频名>/` 与 `index.md`；同名目录自动加序号，不会覆盖已有归档。
 
 ## 参考

@@ -158,7 +158,7 @@ export async function deliverOutputs({
   skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
   config = null
 } = {}) {
-  const cfg = config || (await loadConfig());
+  const cfg = config || (await loadConfig(skillRoot));
   const selectedTargets = parseTargets(targets, cfg);
   const notesPath = path.join(workDir, 'notes.md');
   const transcriptPath = path.join(workDir, 'transcript.md');

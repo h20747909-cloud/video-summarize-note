@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-5FA04E.svg)](package.json)
 [![Local](https://img.shields.io/badge/transcription-100%25%20local-8A2BE2.svg)](references/pipeline-config.json)
-[![Tests](https://img.shields.io/badge/tests-114%20passing-22A06B.svg)](scripts/)
+[![Tests](https://img.shields.io/badge/tests-248%20passing-22A06B.svg)](scripts/)
 
 > **Turn every video into one entry in your knowledge base.**
 
@@ -23,7 +23,7 @@ Most video summarizers hand you a paragraph of text that you forget five minutes
 | **Output** | One block of prose, gone after you read it | A **finished summary** (numbered chapters / prose paragraphs / comparison tables / quote blocks / appendices) + a **timestamped readable transcript** + **key frames** — every paragraph jumps back to its moment in the video |
 | **Lifecycle** | Read once, discarded | Filed into a categorized directory with front-matter and source attribution → **it accumulates into a usable knowledge base** |
 | **Privacy** | Your video goes to someone else's server | **Everything runs locally** (faster-whisper + ffmpeg). **The video never leaves your machine**, and no API key is needed |
-| **Reproducibility** | Every run gives a different answer | A fixed 8-step pipeline, all knobs in one config file, **114 unit tests** — same inputs, same output |
+| **Reproducibility** | Every run gives a different answer | A fixed Step 0–8 pipeline, all knobs in one config file, **248 unit tests** — same inputs, same output |
 | **Accuracy** | Never mentioned | Without a subtitle track, recognition confidence flags the parts it didn't hear well, and those get re-transcribed with your glossary as hotwords. Low-confidence segments are marked, not quietly passed through |
 | **Scale** | Long videos break things | Videos over 60 minutes are split (50-minute segments, 1 minute overlap), processed in parallel, and stitched back into one continuous timeline |
 
@@ -137,6 +137,20 @@ Two rules hold the design together:
 - **The main agent never reads the transcript body.** A sub-agent reads its own segment and hands back finished content — sections, prose paragraphs, tables, quotes. The main agent sees only section titles and time ranges, and its job is to group them into chapters and name them. Context stays flat no matter how long the video is.
 - **Deterministic work lives in scripts.** Segmentation, placement, scoring, tagging, rendering — the model only does the judgement calls.
 
+**Long jobs can run in the background.** Transcription and frame extraction take tens of minutes even on a 4-core box, and there is no reason to hold a turn open for them:
+
+```bash
+# start a background job: download → probe → segment → cut → ASR chain → frames / OCR
+node scripts/job_runner.mjs start --source "<url-or-local-path>" --profile local-lite
+
+# it stops at the model-writing boundary: per-segment prompts in artifacts/writing/, state in artifacts/job.json
+node scripts/job_runner.mjs status
+# after the model (or your writer_cmd hook) writes those files, resume: stitch → compose → verify → deliver
+node scripts/job_runner.mjs resume <job-dir>
+```
+
+The background process stops at the model-writing boundary and lays out the files to write plus their prompts; `resume` picks up from there without redoing transcription or frame extraction. State, stages and checkpoints live in `artifacts/job.json`; logs live in `logs/job.log`.
+
 ---
 
 ## Capabilities
@@ -175,6 +189,7 @@ Every knob lives in **`references/pipeline-config.json`** — the single source 
 | `taxonomy` (`references/taxonomy.json`) | Your category system: names, directories, keywords |
 | `library` | Knowledge base root and archiving behavior |
 | `download` | yt-dlp settings: UA, quality, **login cookies** |
+| `background` | Background jobs: the `writer_cmd` writing hook and default `logs` tail |
 
 You're asked for the archive root on first use. If you'd rather not choose, it picks a default and writes it back so it never asks again.
 

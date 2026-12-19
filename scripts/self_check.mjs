@@ -245,6 +245,16 @@ export async function writeOnboardingToConfig(skillRoot, updates = {}) {
   const raw = await readFile(configPath, 'utf8');
   const config = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
 
+  // 写入前先校验路径隔离：不允许把 work_root 写进 library.root（或写成同一个目录）。
+  const nextWorkRoot = updates.workRoot !== undefined ? updates.workRoot : config.workspace?.work_root;
+  const nextLibraryRoot = updates.libraryRoot !== undefined ? updates.libraryRoot : config.library?.root;
+  if (nextWorkRoot && nextLibraryRoot) {
+    const sep = checkPathSeparation(nextWorkRoot, nextLibraryRoot);
+    if (!sep.ok) {
+      throw new Error(`[${sep.code}] ${sep.message}`);
+    }
+  }
+
   if (updates.model) {
     config.whisper = { ...(config.whisper || {}), model: updates.model };
   }
@@ -266,7 +276,12 @@ export async function writeOnboardingToConfig(skillRoot, updates = {}) {
       ? updates.targets
       : String(updates.targets).split(',').map((s) => s.trim()).filter(Boolean);
     if (list.length) {
-      config.delivery = { ...(config.delivery || {}), default_targets: list };
+      config.delivery = {
+        ...(config.delivery || {}),
+        default_targets: list,
+        // 让 delivery.feishu.enabled 真正成为「本次对齐结果」的一部分：默认出口含 feishu-doc 才开启。
+        feishu: { ...(config.delivery?.feishu || {}), enabled: list.includes('feishu-doc') }
+      };
     }
   }
   if (updates.feishuAdapter || updates.feishuFolder !== undefined) {
@@ -308,6 +323,22 @@ export function stampFresh(stamp, maxAgeDays) {
   return Number.isFinite(age) && age < maxAgeDays;
 }
 
+/**
+ * 退出码：0 通过 ｜ 1 有致命错误 ｜ 2 环境没问题但等使用者完成首次初始化对齐。
+ * 有致命错误时必须是 1 —— 退出码 2 只表示「环境没问题，等人拍板」，不能盖掉错误。
+ */
+export function resolveExitCode({ errorCount = 0, modelConfirmationRequired = false, onboardingRequired = false } = {}) {
+  if (Number(errorCount) > 0) return 1;
+  if (modelConfirmationRequired || onboardingRequired) return 2;
+  return 0;
+}
+
+/** 何时可以跳过体检：只有「上一次真的通过（ok=true）」且各项条件都满足时才复用。
+ *  之前漏了 ok 检查，会把 fail 的体检结果也缓存 30 天当成已通过。 */
+export function shouldSkipSelfCheck({ existing = null, maxAgeDays = 30, modelConfirmed = false, onboardingRequired = true } = {}) {
+  return Boolean(existing && existing.ok === true && stampFresh(existing, maxAgeDays) && modelConfirmed && !onboardingRequired);
+}
+
 export async function runSelfCheck({
   skillRoot,
   config = {},
@@ -335,7 +366,7 @@ export async function runSelfCheck({
     || Boolean(existing && existing.model_confirmed && existing.model === configuredModel);
   const onboardingStatus = evaluateOnboarding(config, modelConfirmed);
 
-  if (!force && !hasUpdates && stampFresh(existing, maxAgeDays) && modelConfirmed && !onboardingStatus.onboarding_required) {
+  if (!force && !hasUpdates && shouldSkipSelfCheck({ existing, maxAgeDays, modelConfirmed, onboardingRequired: onboardingStatus.onboarding_required })) {
     return {
       skipped: true,
       reason: `环境自检与初始化 ${existing.checked_at} 已通过（${maxAgeDays} 天内免复检）`,
@@ -390,7 +421,8 @@ export async function runSelfCheck({
   const sepCheck = checkPathSeparation(workRoot, libraryRoot);
   checks.path_separation = sepCheck;
   if (!sepCheck.ok) {
-    warnings.push({ code: sepCheck.code, message: sepCheck.message });
+    // 物理隔离是硬约束：work_root 与 library.root 相同 / 互相包含时视为致命错误，不写「通过」的状态戳。
+    errors.push({ code: sepCheck.code, message: sepCheck.message });
   }
   if (workRoot) {
     checks.work_root = await checkPathWritable(workRoot);
@@ -624,6 +656,26 @@ async function main() {
   }
   if (args['complete-onboarding']) onboardingUpdates.completeOnboarding = true;
 
+  // 首次初始化必须「一次性对齐」：--complete-onboarding 时六个问题都要有明确回答（cookies 可以传 none）。
+  if (onboardingUpdates.completeOnboarding) {
+    const missingFlags = [];
+    if (!chooseModel) missingFlags.push('--model');
+    if (!onboardingUpdates.profile) missingFlags.push('--profile');
+    if (!onboardingUpdates.workRoot) missingFlags.push('--work-root');
+    if (!onboardingUpdates.libraryRoot) missingFlags.push('--library-root');
+    if (onboardingUpdates.cookiesFile === undefined) missingFlags.push('--cookies-file');
+    if (!onboardingUpdates.targets) missingFlags.push('--targets');
+    if (missingFlags.length) {
+      throw new Error(`[ONBOARDING_INCOMPLETE] 首次初始化需要一次性对齐 6 项，缺少：${missingFlags.join(' / ')}`);
+    }
+    const allowedTargets = config.delivery?.supported_targets || [];
+    const targetList = String(onboardingUpdates.targets).split(',').map((s) => s.trim()).filter(Boolean);
+    const unknownTargets = targetList.filter((t) => allowedTargets.length && !allowedTargets.includes(t));
+    if (unknownTargets.length) {
+      throw new Error(`[UNKNOWN_DELIVERY_TARGET] 不支持的交付出口：${unknownTargets.join(', ')}；可选：${allowedTargets.join(', ')}`);
+    }
+  }
+
   const result = await runSelfCheck({
     skillRoot,
     config,
@@ -637,9 +689,11 @@ async function main() {
   } else {
     process.stdout.write(`${renderSummary(result)}\n`);
   }
-  if (result.errors.length) process.exitCode = 1;
-  // 需要确认模型或完成首次初始化时用退出码 2 标记（不是失败，是「等使用者拍板」）
-  if (result.model_confirmation_required || result.onboarding_required) process.exitCode = 2;
+  process.exitCode = resolveExitCode({
+    errorCount: result.errors.length,
+    modelConfirmationRequired: Boolean(result.model_confirmation_required),
+    onboardingRequired: Boolean(result.onboarding_required)
+  });
 }
 
 if (sameFile(fileURLToPath(import.meta.url), process.argv[1])) {

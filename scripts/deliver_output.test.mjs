@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, symlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -98,4 +98,27 @@ test('deliverOutputs 支持 archive-library 端到端归档并刷新索引', asy
   assert.equal(res.results['archive-library'].index_updated, true);
   const indexMd = await readFile(path.join(libRoot, 'index.md'), 'utf8');
   assert.match(indexMd, /AI Agent 编排实践/);
+});
+
+test('deliverOutputs 不传 config 时也从 skillRoot 读配置（已配 library.root 不再被忽略）', async () => {
+  const cfg = await readSkillConfig();
+  const workDir = await mkdtemp(path.join(os.tmpdir(), 'v2n-work-'));
+  await writeFile(path.join(workDir, 'notes.md'), '# 离线配置测试\n\n- 要点\n', 'utf8');
+  const libRoot = await mkdtemp(path.join(os.tmpdir(), 'v2n-lib-'));
+
+  // 造一个「配置了 library.root」的临时 skill 根：scripts 指回真实目录，只换 references 配置
+  const tmpSkill = await mkdtemp(path.join(os.tmpdir(), 'v2n-skill-'));
+  await mkdir(path.join(tmpSkill, 'references'), { recursive: true });
+  await symlink(path.join(skillRoot, 'scripts'), path.join(tmpSkill, 'scripts'), 'dir');
+  const tmpCfg = JSON.parse(JSON.stringify(cfg));
+  tmpCfg.library = { ...(tmpCfg.library || {}), root: libRoot };
+  tmpCfg.delivery = { ...(tmpCfg.delivery || {}), default_targets: ['archive-library'] };
+  await writeFile(
+    path.join(tmpSkill, 'references', 'pipeline-config.json'),
+    JSON.stringify(tmpCfg, null, 2),
+    'utf8'
+  );
+
+  const res = await deliverOutputs({ workDir, title: '离线配置测试', skillRoot: tmpSkill });
+  assert.equal(res.results['archive-library'].status, 'ok');
 });

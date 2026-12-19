@@ -99,6 +99,8 @@
     "merge_output_format": "mp4",
     "cookies_file": null,
     "cookies_from_browser": null,
+    "write_subs": true,
+    "sub_langs": "zh-Hans,zh-CN,zh-Hant,en",
     "extra_args": []
   },
   "asr_view": {
@@ -209,6 +211,10 @@
       "include_transcript": false,
       "share_mode": "ask"
     }
+  },
+  "background": {
+    "writer_cmd": null,
+    "log_tail_lines": 50
   },
   "workspace": {
     "work_root": null,
